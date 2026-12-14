@@ -178,19 +178,92 @@ def _smart_type(text: str, clear_first: bool = True) -> str:
     return f"Smart-typed: {text[:60]}{'…' if len(text) > 60 else ''}"
 
 
+def _quartz_move(x: float, y: float, duration: float = 0.25) -> bool:
+    """Smooth visible mouse movement on macOS via CoreGraphics Quartz."""
+    if platform.system() != "Darwin":
+        return False
+    try:
+        import Quartz
+        cur = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+        x0, y0 = float(cur.x), float(cur.y)
+        steps = max(1, int(max(0.0, float(duration)) * 60))
+        for i in range(1, steps + 1):
+            t = i / steps
+            nx = x0 + (float(x) - x0) * t
+            ny = y0 + (float(y) - y0) * t
+            ev = Quartz.CGEventCreateMouseEvent(
+                None, Quartz.kCGEventMouseMoved, (nx, ny), Quartz.kCGMouseButtonLeft
+            )
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+            if steps > 1:
+                time.sleep(max(0.005, float(duration) / steps))
+        return True
+    except Exception:
+        return False
+
+
+def _quartz_drag(x1: float, y1: float, x2: float, y2: float, duration: float = 0.45) -> bool:
+    """Reliable left-button drag on macOS (Chrome sliders/scrubbers drop
+    pyautogui.dragTo events unless kCGEventLeftMouseDragged is posted)."""
+    if platform.system() != "Darwin":
+        return False
+    try:
+        import Quartz
+        _quartz_move(x1, y1, duration=0.15)
+        down = Quartz.CGEventCreateMouseEvent(
+            None, Quartz.kCGEventLeftMouseDown, (float(x1), float(y1)), Quartz.kCGMouseButtonLeft
+        )
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, down)
+        time.sleep(0.05)
+        steps = max(8, int(max(0.1, float(duration)) * 60))
+        for i in range(1, steps + 1):
+            t = i / steps
+            nx = float(x1) + (float(x2) - float(x1)) * t
+            ny = float(y1) + (float(y2) - float(y1)) * t
+            drag = Quartz.CGEventCreateMouseEvent(
+                None, Quartz.kCGEventLeftMouseDragged, (nx, ny), Quartz.kCGMouseButtonLeft
+            )
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, drag)
+            time.sleep(max(0.005, float(duration) / steps))
+        up = Quartz.CGEventCreateMouseEvent(
+            None, Quartz.kCGEventLeftMouseUp, (float(x2), float(y2)), Quartz.kCGMouseButtonLeft
+        )
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
+        return True
+    except Exception:
+        return False
+
+
 def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
     _require_pyautogui()
     if x is not None and y is not None:
-        pyautogui.click(x, y, button=button, clicks=clicks)
-        return f"{'Double-c' if clicks == 2 else 'C'}licked ({x}, {y}) [{button}]"
+        xi, yi = int(x), int(y)
+        _quartz_move(xi, yi, duration=0.15)
+        pyautogui.click(xi, yi, button=button, clicks=clicks)
+        return f"{'Double-c' if clicks == 2 else 'C'}licked ({xi}, {yi}) [{button}]"
     pyautogui.click(button=button, clicks=clicks)
     return f"Clicked at current position [{button}]"
 
 
 def _hotkey(*keys) -> str:
     _require_pyautogui()
-    pyautogui.hotkey(*keys)
-    return f"Hotkey: {'+'.join(keys)}"
+    is_mac = (platform.system() == "Darwin")
+    alias = {
+        "cmd": "command" if is_mac else "win",
+        "super": "command" if is_mac else "win",
+        "meta": "command" if is_mac else "win",
+        "alt": "option" if is_mac else "alt",
+        "esc": "escape",
+        "return": "enter",
+        "del": "delete",
+        "control": "ctrl",
+    }
+    norm = [alias.get(str(k).strip().lower(), str(k).strip().lower()) for k in keys if str(k).strip()]
+    # On macOS, translate common Windows-style ctrl+a/c/v/x/z/l/t/w/f to command+...
+    if is_mac and len(norm) == 2 and norm[0] == "ctrl" and norm[1] in ("a", "c", "v", "x", "z", "l", "t", "w", "f"):
+        norm[0] = "command"
+    pyautogui.hotkey(*norm)
+    return f"Hotkey: {'+'.join(norm)}"
 
 
 def _press(key: str) -> str:
@@ -207,13 +280,33 @@ def _scroll(direction: str = "down", amount: int = 3) -> str:
     return f"Scrolled {direction} ×{amount}"
 
 
-def _move(x: int, y: int, duration: float = 0.3) -> str:
+def _move(x: int, y: int, duration: float = 0.25) -> str:
+    if _quartz_move(x, y, duration=duration):
+        return f"Mouse → ({x}, {y})"
     _require_pyautogui()
     pyautogui.moveTo(x, y, duration=duration)
     return f"Mouse → ({x}, {y})"
 
 
-def _drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.5) -> str:
+def _move_relative(dx: int, dy: int, duration: float = 0.25) -> str:
+    _require_pyautogui()
+    cx, cy = pyautogui.position()
+    w, h = pyautogui.size()
+    nx = max(1, min(w - 2, int(cx) + int(dx)))
+    ny = max(1, min(h - 2, int(cy) + int(dy)))
+    return _move(nx, ny, duration=duration)
+
+
+def _mouse_position() -> str:
+    _require_pyautogui()
+    cx, cy = pyautogui.position()
+    w, h = pyautogui.size()
+    return f"Mouse at ({int(cx)}, {int(cy)}) on {w}x{h} screen"
+
+
+def _drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.45) -> str:
+    if _quartz_drag(x1, y1, x2, y2, duration=duration):
+        return f"Dragged ({x1},{y1}) → ({x2},{y2})"
     _require_pyautogui()
     pyautogui.moveTo(x1, y1, duration=0.2)
     pyautogui.dragTo(x2, y2, duration=duration, button="left")
@@ -323,6 +416,8 @@ def _screen_find(description: str) -> tuple[int, int] | None:
         _require_pyautogui()
         w, h  = pyautogui.size()
         img   = pyautogui.screenshot()
+        if img.size != (w, h):
+            img = img.resize((w, h))
         buf   = io.BytesIO()
         img.save(buf, format="PNG")
         image_bytes = buf.getvalue()
@@ -435,12 +530,27 @@ def computer_control(
             return _click(params.get("x"), params.get("y"), "right", 1)
 
         if action == "move":
-            return _move(int(params.get("x", 0)), int(params.get("y", 0)))
+            return _move(
+                int(params.get("x", 0)),
+                int(params.get("y", 0)),
+                duration=float(params.get("duration", 0.25)),
+            )
+
+        if action in ("move_relative", "move_by"):
+            return _move_relative(
+                int(params.get("dx", 0)),
+                int(params.get("dy", 0)),
+                duration=float(params.get("duration", 0.25)),
+            )
+
+        if action in ("mouse_position", "get_mouse"):
+            return _mouse_position()
 
         if action == "drag":
             return _drag(
                 int(params.get("x1", 0)), int(params.get("y1", 0)),
                 int(params.get("x2", 0)), int(params.get("y2", 0)),
+                duration=float(params.get("duration", 0.45)),
             )
 
         if action == "hotkey":
@@ -516,13 +626,13 @@ def computer_control(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_control",
-    "description": "Direct computer control: type, click, hotkeys, scroll, move mouse, screenshots, find elements on screen.",
+    "description": "Direct computer & real mouse control: move mouse (move, move_relative, mouse_position), click, double_click, right_click, drag (sliders/scrubbers/windows), scroll, type, hotkeys, screenshots, and AI visual find/click on screen (screen_find, screen_click).",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | screen_find | screen_click | random_data | user_data"
+                "description": "move | move_relative | mouse_position | click | double_click | right_click | drag | scroll | type | smart_type | hotkey | press | copy | paste | screenshot | wait | clear_field | focus_window | screen_find | screen_click | random_data | user_data"
             },
             "text": {
                 "type": "STRING",
@@ -535,6 +645,34 @@ TOOL = {
             "y": {
                 "type": "INTEGER",
                 "description": "Y coordinate"
+            },
+            "x1": {
+                "type": "INTEGER",
+                "description": "Drag start X coordinate"
+            },
+            "y1": {
+                "type": "INTEGER",
+                "description": "Drag start Y coordinate"
+            },
+            "x2": {
+                "type": "INTEGER",
+                "description": "Drag end X coordinate"
+            },
+            "y2": {
+                "type": "INTEGER",
+                "description": "Drag end Y coordinate"
+            },
+            "dx": {
+                "type": "INTEGER",
+                "description": "Relative X pixel offset for move_relative"
+            },
+            "dy": {
+                "type": "INTEGER",
+                "description": "Relative Y pixel offset for move_relative"
+            },
+            "duration": {
+                "type": "NUMBER",
+                "description": "Smooth mouse move/drag duration in seconds (default: 0.25-0.45)"
             },
             "keys": {
                 "type": "STRING",

@@ -3594,6 +3594,8 @@ class MainWindow(QMainWindow):
     _wake_btns_sig   = pyqtSignal()          # wake state resolved off-thread
     _video_close_sig = pyqtSignal()
     _video_mute_sig  = pyqtSignal(bool)
+    _video_seek_sig  = pyqtSignal(str, float)   # (mode: pos|offset|from_end|percent, value)
+    _video_pause_sig = pyqtSignal(str)          # pause | resume | toggle
     _clipboard_sig  = pyqtSignal(str)        # clipboard text changed (thread-safe)
     _confirm_sig    = pyqtSignal(str, str)   # (title, detail) — irreversible-action gate
     _confirm_hide_sig = pyqtSignal()
@@ -3933,6 +3935,8 @@ class MainWindow(QMainWindow):
         self._video_open_sig.connect(self._on_video_open)
         self._video_close_sig.connect(self._on_video_close)
         self._video_mute_sig.connect(self._on_video_mute)
+        self._video_seek_sig.connect(self._on_video_seek)
+        self._video_pause_sig.connect(self._on_video_pause)
         self._clipboard_sig.connect(self._show_clipboard_panel)
         self._wake_dl_sig.connect(self._on_wake_install_done)
         self._quiz_sig.connect(self._show_quiz)
@@ -4112,6 +4116,42 @@ class MainWindow(QMainWindow):
 
     def _on_video_mute(self, muted: bool) -> None:
         self._set_video_muted(muted)
+
+    def _on_video_seek(self, mode: str, value: float) -> None:
+        if not (HAVE_VIDEO and self._video_player and self._video_on):
+            return
+        try:
+            dur = max(0, int(self._video_player.duration() or 0))
+            cur = max(0, int(self._video_player.position() or 0))
+            if mode == "from_end" and dur > 0:
+                target = max(0, dur - int(abs(value) * 1000))
+            elif mode == "offset":
+                target = max(0, cur + int(value * 1000))
+            elif mode == "percent" and dur > 0:
+                pct = max(0.0, min(100.0, float(value)))
+                target = int(dur * (pct / 100.0))
+            else:
+                target = max(0, int(value * 1000))
+            if dur > 500:
+                target = min(dur - 500, target)
+            self._video_player.setPosition(target)
+            if self._video_split and self._video_sound:
+                self._video_sound.setPosition(target)
+        except Exception:
+            pass
+
+    def _on_video_pause(self, mode: str) -> None:
+        if not (HAVE_VIDEO and self._video_player and self._video_on):
+            return
+        try:
+            playing = (self._video_player.playbackState()
+                       == QMediaPlayer.PlaybackState.PlayingState)
+            want_pause = (mode == "pause") or (mode == "toggle" and playing)
+            for p in (self._video_player, self._video_sound if self._video_split else None):
+                if p:
+                    p.pause() if want_pause else p.play()
+        except Exception:
+            pass
 
     def _sync_mic_for_video(self) -> None:
         """Close the microphone while the video is making sound.
@@ -8405,6 +8445,25 @@ class JarvisUI:
     def set_video_muted(self, muted: bool) -> None:
         """Thread-safe: silence or unsilence whatever is playing."""
         self._win._video_mute_sig.emit(bool(muted))
+
+    def seek_video(self, mode: str, value: float) -> None:
+        """Thread-safe: seek the HUD video player (mode: pos|offset|from_end|percent)."""
+        self._win._video_seek_sig.emit(str(mode), float(value))
+
+    def set_video_paused(self, mode: str = "toggle") -> None:
+        """Thread-safe: pause, resume, or toggle the HUD video player."""
+        self._win._video_pause_sig.emit(str(mode))
+
+    def video_time(self) -> tuple[float, float]:
+        """Return (current_seconds, duration_seconds) of the HUD video player."""
+        try:
+            vp = getattr(self._win, "_video_player", None)
+            if vp and self._win.video_is_playing():
+                return (max(0, vp.position()) / 1000.0,
+                        max(0, vp.duration()) / 1000.0)
+        except Exception:
+            pass
+        return (0.0, 0.0)
 
     def video_is_playing(self) -> bool:
         return bool(self._win.video_is_playing())

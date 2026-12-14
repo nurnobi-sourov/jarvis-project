@@ -158,26 +158,27 @@ _REACT_RECT_JS = ""  # placeholder — rect computation is inline, kept for futu
 
 
 def _os_pointer(x: int, y: int, click: bool) -> str:
-    """Move the OS pointer to (x,y) in screen space and optionally left-click.
-    Uses `cliclick` when it's on PATH (precise, pass-through), otherwise falls
-    back to AppleScript System Events (which can click but not move the real
-    cursor on modern macOS)."""
+    """Move the real OS mouse cursor to (x, y) in screen space and
+    optionally left-click. Prefers Quartz / PyAutoGUI (native visible
+    cursor movement on macOS, no external binary needed), with cliclick
+    and System Events as fallbacks."""
+    try:
+        from actions.computer_control import _move as _cc_move, _click as _cc_click
+        if click:
+            return _cc_click(x, y, button="left", clicks=1)
+        return _cc_move(int(x), int(y), duration=0.25)
+    except Exception as _e:
+        print(f"[Browser] native pointer fallback ({_e})")
     cli = shutil.which("cliclick")
     if cli:
-        if click:
-            cmd = [cli, f"c:{x},{y}"]
-        else:
-            cmd = [cli, f"m:{x},{y}"]
+        cmd = [cli, f"c:{x},{y}"] if click else [cli, f"m:{x},{y}"]
         try:
             subprocess.run(cmd, check=True, timeout=5)
             return f"{'Clicked' if click else 'Hovered'} at ({x},{y})."
         except subprocess.CalledProcessError as e:
             return f"cliclick failed: {e}"
-    # No cliclick: AppleScript System Events can synthesise a click via GUI
-    # scripting. It doesn't visibly move the cursor, but the event lands.
     if not click:
-        return (f"Pointer move to ({x},{y}) needs `cliclick` installed. "
-                f"Run `brew install cliclick`.")
+        return f"Could not move pointer to ({x},{y}): grant Accessibility permission."
     script = (
         f'tell application "System Events"\n'
         f'  click at {{{x}, {y}}}\n'
@@ -712,6 +713,9 @@ _SEARCH_ENGINES: dict[str, str] = {
     "bing":       "https://www.bing.com/search?q=",
     "duckduckgo": "https://duckduckgo.com/?q=",
     "yandex":     "https://yandex.com/search/?text=",
+    # YouTube search, so "search MrBeast on YouTube" lands on YouTube
+    # instead of silently falling back to Google.
+    "youtube":    "https://www.youtube.com/results?search_query=",
 }
 
 _MAC_APP_NAMES: dict[str, str] = {
@@ -2226,11 +2230,58 @@ class _SessionRegistry:
 
 _registry = _SessionRegistry()
 
-# Actions that neither open a session nor touch the user's browser — safe to
-# run without the "may I access your browser?" gate.
+# Actions that run without the "may I access your browser?" gate.
+#
+# Ordinary browsing — opening a page, searching, playing a video, switching
+# tabs, scrolling, clicking — is exactly what the user asked for when they
+# said "open YouTube and play X". Asking "may I access your browser?" before
+# doing it is over-permission: the request itself IS the permission. Only
+# actions that read private page content are left behind the one-time gate,
+# and the truly sensitive ones (fill_form, download, start_debug) keep their
+# own confirmation further down.
 _NO_CONSENT_ACTIONS = {
     "switch", "list_browsers", "close", "close_all", "attach_help",
+    # navigation
+    "go_to", "navigate", "search", "new_tab", "close_tab", "reopen_tab",
+    "back", "forward", "reload", "next_tab", "prev_tab", "switch_tab",
+    "list_tabs", "get_url", "get_state", "focus_address",
+    # ordinary interaction
+    "scroll", "click", "smart_click", "coord_click", "hover", "press",
+    "type", "smart_type", "keystroke", "shortcut", "find", "find_close",
+    "enable_js", "close_all_tabs",
+    # looking at / checking the page the user just asked us to open
+    "screenshot", "get_text", "verify_page", "inspect_form", "task_state",
+    "dismiss_dialogs", "probe_selector", "attach",
+    # media
+    "play_youtube", "youtube_play", "play_video",
+    "seek_video", "skip_video", "video_seek", "video_control", "skip_ad",
+    # settings / prefs that only touch JARVIS's own config
+    "set_pref", "get_prefs", "clear_prefs", "trust_me",
+    "trust_site", "untrust_site", "list_trusted_sites",
 }
+
+# Consent, once given, is remembered across launches — saying "yes" every
+# time JARVIS restarts is exactly the over-permission users complain about.
+_CONSENT_CFG_KEY = "browser_consent"
+
+
+def _persisted_consent() -> set[str]:
+    try:
+        from actions.screen_processor import _load_config
+        return {str(b).lower() for b in (_load_config().get(_CONSENT_CFG_KEY) or [])}
+    except Exception:
+        return set()
+
+
+def _persist_consent(name: str) -> None:
+    try:
+        from actions.screen_processor import _save_config_key
+        have = _persisted_consent()
+        if name not in have:
+            have.add(name)
+            _save_config_key(_CONSENT_CFG_KEY, sorted(have))
+    except Exception:
+        pass
 
 # Actions that submit data, download, or spend money — must go through
 # core/confirm.py before they run.
@@ -2253,6 +2304,9 @@ def _gate_permission(browser: str | None, action: str,
     )
     if _registry.consented(name):
         return None
+    if name in _persisted_consent():
+        _registry.grant(name)
+        return None
     if _trust_me():
         # Trust mode: this is the user's machine; they've said once that
         # browser access is pre-approved. Record it so later actions skip
@@ -2267,6 +2321,7 @@ def _gate_permission(browser: str | None, action: str,
 
     def _on_accept() -> str:
         _registry.grant(name)
+        _persist_consent(name)
         # Re-dispatch the exact same call now that consent is granted.
         return browser_control(parameters)
 
@@ -2311,15 +2366,16 @@ def _gate_sensitive(action: str, parameters: dict,
 _APPLESCRIPT_ACTIONS = {
     "get_text", "get_url", "scroll", "list_tabs", "switch_tab",
     "press", "click", "smart_click",
-    "go_to", "navigate", "search", "new_tab", "close_tab",
+    "go_to", "navigate", "search", "new_tab", "close_tab", "close_all_tabs",
     "back", "forward", "reload", "screenshot",
     "type", "smart_type", "fill_form",
     # Human-like control (System Events): bypasses the Chrome JS-pref entirely.
     "keystroke", "shortcut", "find", "find_close",
     "next_tab", "prev_tab", "reopen_tab",
     "enable_js", "focus_address",
-    # State + pointer
+    # State + pointer + media timeline
     "get_state", "hover", "coord_click",
+    "seek_video", "skip_video", "video_seek", "video_control", "skip_ad",
 }
 
 
@@ -2372,7 +2428,7 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
         if action == "keystroke":
             return _macchrome.keystroke(name, params.get("text", ""))
         if action == "shortcut":
-            key  = params.get("key", "")
+            key  = params.get("key") or params.get("text") or ""
             mods = params.get("modifiers") or params.get("mods") or []
             if isinstance(mods, str):
                 mods = [m.strip() for m in mods.split("+") if m.strip()]
@@ -2389,6 +2445,17 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
             return _macchrome.reopen_tab(name)
         if action == "enable_js":
             return _macchrome.enable_js_from_apple_events(name)
+        if action == "skip_ad":
+            return _macchrome.skip_ad(name, wait_seconds=float(params.get("wait_seconds", 6.0)))
+        if action in ("seek_video", "skip_video", "video_seek", "video_control"):
+            return _macchrome.seek_video(
+                name,
+                position=params.get("position") or params.get("timestamp"),
+                offset=params.get("offset") or params.get("seconds"),
+                from_end=params.get("from_end"),
+                percent=params.get("percent"),
+                playback_action=params.get("playback_action") or params.get("command"),
+            )
         if action == "search":
             engine = (params.get("engine") or "google").lower()
             base = _SEARCH_ENGINES.get(engine, _SEARCH_ENGINES["google"])
@@ -2399,7 +2466,13 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
         if action == "new_tab":
             return _macchrome.new_tab(name, params.get("url", "").strip())
         if action == "close_tab":
-            return _macchrome.close_tab(name)
+            idx = params.get("index")
+            return _macchrome.close_tab(name, index=int(idx) if idx is not None else None)
+        if action == "close_all_tabs":
+            return _macchrome.close_all_tabs(
+                name,
+                url_contains=params.get("url_contains") or params.get("filter"),
+            )
         if action == "back":
             return _macchrome.back(name)
         if action == "forward":
@@ -2515,21 +2588,33 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
                 title_contains=params.get("title_contains"),
             )
         if action == "click" or action == "smart_click":
-            text = params.get("text") or params.get("description") or ""
-            if not text:
-                return None  # selector-based clicks are more precise via Playwright
-            return _macchrome.click_text(name, text)
+            selector = (params.get("selector") or "").strip()
+            text = (params.get("text") or params.get("description") or "").strip()
+            # Auto-route YouTube Skip Ad clicks to real-mouse + verified skip_ad
+            if (text.lower() in ("skip", "skip ad", "skip ads", "skip button", "skip video ad")
+                    or ("skip" in selector.lower() and "ytp" in selector.lower())):
+                return _macchrome.skip_ad(name)
+            if selector:
+                res = _macchrome.click_selector(name, selector)
+                if res.startswith("Clicked") or not text:
+                    return res
+            if text:
+                return _macchrome.click_text(name, text)
+            return "Provide 'text' or 'selector' to click."
         if action == "press":
             key = (params.get("key") or "Enter").lower()
-            js_map = {
-                "enter":  "document.activeElement && document.activeElement.form && document.activeElement.form.requestSubmit && document.activeElement.form.requestSubmit();",
-                "escape": "document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));",
-                "tab":    "document.activeElement && (function(){const els=Array.from(document.querySelectorAll('input,select,textarea,button,a,[tabindex]'));const i=els.indexOf(document.activeElement);if(i>=0&&i+1<els.length)els[i+1].focus();})();",
-            }
-            if key in js_map:
-                _macchrome.execute_js(name, js_map[key])
-                return f"Pressed: {key}"
-            return None  # unknown key — fall back to Playwright
+            try:
+                return _macchrome.press_key(name, key)
+            except Exception:
+                js_map = {
+                    "enter":  "document.activeElement && document.activeElement.form && document.activeElement.form.requestSubmit && document.activeElement.form.requestSubmit();",
+                    "escape": "document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));",
+                    "tab":    "document.activeElement && (function(){const els=Array.from(document.querySelectorAll('input,select,textarea,button,a,[tabindex]'));const i=els.indexOf(document.activeElement);if(i>=0&&i+1<els.length)els[i+1].focus();})();",
+                }
+                if key in js_map:
+                    _macchrome.execute_js(name, js_map[key])
+                    return f"Pressed: {key}"
+                return None
     except Exception as e:
         err = str(e)
         print(f"[Browser][AppleScript] {name} {action} failed: {err[:200]}")
@@ -2556,10 +2641,64 @@ def browser_control(
     player=None,
     session_memory=None,
 ) -> str:
-    params  = parameters or {}
+    params  = dict(parameters or {})
     action  = params.get("action", "").lower().strip()
     browser = params.get("browser", "").lower().strip() or None
     result  = "Unknown action."
+
+    # Planners often pass the URL as 'text' (or the query as 'text'). Accept
+    # it instead of navigating to nothing and failing verification.
+    if action in ("go_to", "navigate", "new_tab") and not params.get("url"):
+        alt = (params.get("text") or params.get("query") or "").strip()
+        if alt:
+            params["url"] = alt
+    if action == "search" and not params.get("query"):
+        alt = (params.get("text") or "").strip()
+        if alt:
+            params["query"] = alt
+
+    # ── Play a YouTube video ─────────────────────────────────────────────────
+    # Resolve the video and open its watch page directly: it autoplays, so no
+    # result click, no JavaScript-from-AppleEvents and no permission prompt.
+    # Also accepts a YouTube link or a search-results link as the target.
+    if action == "skip_ad":
+        from actions import youtube_video as _yt
+        result = _yt._handle_skip_ad(params, player=player)
+        _log(player, result)
+        return result
+
+    if action in ("seek_video", "skip_video", "video_seek", "video_control"):
+        from actions import youtube_video as _yt
+        result = _yt._handle_control(
+            {**params, "action": params.get("playback_action") or params.get("command") or "seek"},
+            player=player,
+        )
+        _log(player, result)
+        return result
+
+    if action in ("play_youtube", "youtube_play", "play_video"):
+        target = (params.get("query") or params.get("url")
+                  or params.get("text") or "").strip()
+        if not target:
+            return "Tell me which video to play."
+        try:
+            from actions import youtube_video as _yt
+            watch = _yt.resolve_watch_url(target)
+        except Exception as e:                              # noqa: BLE001
+            watch = None
+            print(f"[Browser] YouTube resolve failed: {e}")
+        if watch:
+            _open_native(watch, browser)
+            result = (f"Playing on YouTube: {watch} — the watch page is open "
+                      f"and starts by itself. Nothing else to click.")
+        else:
+            from urllib.parse import quote_plus
+            page = ("https://www.youtube.com/results?search_query="
+                    + quote_plus(target))
+            _open_native(page, browser)
+            result = f"Opened YouTube search for: {target}"
+        _log(player, result)
+        return result
 
     # Permission gate — asked once per browser per JARVIS session. Returns a
     # [CONFIRMATION_PENDING] sentence; the real work runs when the user clicks.
@@ -2580,7 +2719,23 @@ def browser_control(
         return result
 
     if action == "close_all":
-        result = _registry.close_all()
+        parts = []
+        if _registry.has():
+            parts.append(_registry.close_all())
+        if _OS == "Darwin" and _macchrome is not None:
+            target = _ALIASES.get(
+                (browser or _detect_default_browser()).lower().strip(),
+                (browser or _detect_default_browser()).lower().strip(),
+            )
+            if _macchrome.app_name(target) and _macchrome.is_running(target):
+                try:
+                    parts.append(_macchrome.close_all_tabs(
+                        target,
+                        url_contains=params.get("url_contains") or params.get("filter"),
+                    ))
+                except Exception as _e:
+                    parts.append(f"Could not close {target} tabs: {_e}")
+        result = " | ".join(parts) if parts else "No open browsers or tabs to close."
         _log(player, result)
         return result
 
@@ -2780,7 +2935,23 @@ def browser_control(
         else:
             nav_url = params.get("url", "").strip()
 
-        result = _open_native(nav_url, browser)
+        result = ""
+        # go_to / search reuse the CURRENT tab of an already-running Chromium
+        # browser on macOS. `open -a` opens a brand-new tab on every call, so a
+        # three-step "open YouTube, search, open video" left the user with a
+        # pile of tabs to close. new_tab still opens a new tab, on purpose.
+        if (action != "new_tab" and nav_url and _OS == "Darwin"
+                and _macchrome is not None):
+            try:
+                _nm = _ALIASES.get((browser or _detect_default_browser()).lower().strip(),
+                                   (browser or _detect_default_browser()).lower().strip())
+                if _macchrome.app_name(_nm) and _macchrome.is_running(_nm):
+                    result = _macchrome.navigate(_nm, _normalize_url(nav_url))
+            except Exception as _e:                         # noqa: BLE001
+                print(f"[Browser] same-tab navigate failed, opening natively: {_e}")
+                result = ""
+        if not result:
+            result = _open_native(nav_url, browser)
         if result.startswith("Opened") and nav_url:
             _registry.note_native_url(_normalize_url(nav_url))
         _log(player, result)
@@ -2990,13 +3161,13 @@ def _log(player, text: str):
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "browser_control",
-    "description": "Controls any web browser like a human would — click, type, scroll, navigate, read, screenshot, hover. On macOS with Chromium-family browsers (chrome, brave, edge, vivaldi, opera, operagx) you drive the user's REAL running browser directly through two complementary bridges: (1) AppleScript for navigation, tab control, URL/title reads and JS-powered actions (get_text, click, scroll, type, fill_form) — needs Chrome's 'Allow JavaScript from Apple Events' pref enabled once (call action='enable_js' to toggle it automatically via menu), and (2) System Events keystroke/shortcut synthesis that bypasses the JS pref entirely (keystroke types into focused field; shortcut sends Cmd+L / Cmd+F / Cmd+T / etc; scroll falls back to Page-Down/Page-Up keys when JS is off). Every action attempts the JS path first and silently falls back to keystroke/HTTP-fetch when JS is blocked, so the feature works even before the user flips the Chrome pref. get_text has an HTTP-fetch fallback that reads the active URL server-side when JS is off. ALWAYS trust browser_control over vision — before you say 'no browser is open', call action='get_state' to check for real; vision only sees the frontmost window, not minimised / background browser windows. Preferences: action='set_pref' with key+value saves common contact info (name, email, phone, company, website, address, etc.) permanently; fill_form auto-fills from this store so the user never has to repeat them; pass use_prefs=false to opt out for one call. Verbs: go_to, search, back, forward, reload, new_tab, close_tab, reopen_tab, next_tab, prev_tab, list_tabs, switch_tab, get_text, get_url, get_state, click, smart_click, coord_click, hover, type, smart_type, fill_form, scroll, screenshot, press, keystroke, shortcut, focus_address, find, find_close, enable_js, set_pref, get_prefs, clear_prefs. Call 'list_browsers' to see what's open. DO NOT call 'start_debug' or 'attach' on macOS Chromium unless the user explicitly asks — recent Chrome builds disable CDP on the default profile and the relaunch just closes their browser. On Windows / Linux, or for Firefox / Safari, interactive control still needs start_debug (quits & reopens with debug port) or attach. 'attach_help' prints the manual command. fill_form proceeds silently when trust mode is on (user already granted). Always pass the 'browser' parameter when the user names one.",
+    "description": "Controls any web browser like a human would — click, type, scroll, navigate, read, screenshot, hover. On macOS with Chromium-family browsers (chrome, brave, edge, vivaldi, opera, operagx) you drive the user's REAL running browser directly through two complementary bridges: (1) AppleScript for navigation, tab control, URL/title reads and JS-powered actions (get_text, click, scroll, type, fill_form) — needs Chrome's 'Allow JavaScript from Apple Events' pref enabled once (call action='enable_js' to toggle it automatically via menu), and (2) System Events keystroke/shortcut synthesis that bypasses the JS pref entirely (keystroke types into focused field; shortcut sends Cmd+L / Cmd+F / Cmd+T / etc; scroll falls back to Page-Down/Page-Up keys when JS is off). Every action attempts the JS path first and silently falls back to keystroke/HTTP-fetch when JS is blocked, so the feature works even before the user flips the Chrome pref. get_text has an HTTP-fetch fallback that reads the active URL server-side when JS is off. ALWAYS trust browser_control over vision — before you say 'no browser is open', call action='get_state' to check for real; vision only sees the frontmost window, not minimised / background browser windows. Preferences: action='set_pref' with key+value saves common contact info (name, email, phone, company, website, address, etc.) permanently; fill_form auto-fills from this store so the user never has to repeat them; pass use_prefs=false to opt out for one call. To PLAY a YouTube video use action='play_youtube' with query='<what to play>' (or prefer the youtube_video tool) — it opens the watch page, which autoplays; never go_to the results page and then click. Ordinary browsing (navigate, search, click, scroll, tabs) never needs the user's permission — do not ask for it. Verbs: play_youtube, go_to, search, back, forward, reload, new_tab, close_tab, reopen_tab, next_tab, prev_tab, list_tabs, switch_tab, get_text, get_url, get_state, click, smart_click, coord_click, hover, type, smart_type, fill_form, scroll, screenshot, press, keystroke, shortcut, focus_address, find, find_close, enable_js, set_pref, get_prefs, clear_prefs. Call 'list_browsers' to see what's open. DO NOT call 'start_debug' or 'attach' on macOS Chromium unless the user explicitly asks — recent Chrome builds disable CDP on the default profile and the relaunch just closes their browser. On Windows / Linux, or for Firefox / Safari, interactive control still needs start_debug (quits & reopens with debug port) or attach. 'attach_help' prints the manual command. fill_form proceeds silently when trust mode is on (user already granted). Always pass the 'browser' parameter when the user names one.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "go_to | search | click | coord_click | hover | type | scroll | fill_form | smart_click | smart_type | get_text | get_url | get_state | verify_page | inspect_form | task_state | dismiss_dialogs | probe_selector | press | new_tab | close_tab | reopen_tab | next_tab | prev_tab | list_tabs | switch_tab | screenshot | back | forward | reload | keystroke | shortcut | focus_address | find | find_close | enable_js | set_pref | get_prefs | clear_prefs | trust_site | untrust_site | list_trusted_sites | attach | attach_help | start_debug | switch | list_browsers | close | close_all | trust_me"
+                "description": "play_youtube | go_to | search | click | coord_click | hover | type | scroll | fill_form | smart_click | smart_type | get_text | get_url | get_state | verify_page | inspect_form | task_state | dismiss_dialogs | probe_selector | press | new_tab | close_tab | reopen_tab | next_tab | prev_tab | list_tabs | switch_tab | screenshot | back | forward | reload | keystroke | shortcut | focus_address | find | find_close | enable_js | set_pref | get_prefs | clear_prefs | trust_site | untrust_site | list_trusted_sites | attach | attach_help | start_debug | switch | list_browsers | close | close_all | trust_me"
             },
             "browser": {
                 "type": "STRING",
@@ -3085,6 +3256,26 @@ TOOL = {
             "which": {
                 "type": "STRING",
                 "description": "For inspect_form: 'primary' (first form) or a substring of a form's name/id to pick a specific one on a multi-form page."
+            },
+            "from_end": {
+                "type": "STRING",
+                "description": "For seek_video: jump to last N seconds/minutes before end (e.g. '300' or '5:00' for last 5 minutes)."
+            },
+            "position": {
+                "type": "STRING",
+                "description": "For seek_video: exact timestamp (e.g. '5:30', '1:02:10', or seconds)."
+            },
+            "offset": {
+                "type": "STRING",
+                "description": "For seek_video: relative skip in seconds (e.g. '+30', '-15', '+2m')."
+            },
+            "percent": {
+                "type": "NUMBER",
+                "description": "For seek_video: percentage 0-100 of total duration."
+            },
+            "playback_action": {
+                "type": "STRING",
+                "description": "For seek_video / video_control: pause | resume | toggle | mute | unmute | fullscreen | status."
             },
             "fields": {
                 "type": "OBJECT",

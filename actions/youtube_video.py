@@ -55,6 +55,17 @@ HEADERS = {
 }
 
 _YT_VIDEO_FILTER = "EgIQAQ%3D%3D"
+# Videos only, sorted by upload date — used when the user asks for the
+# "latest" / "newest" video so the first hit really is the newest upload.
+_YT_LATEST_FILTER  = "CAISAhAB"
+_YT_POPULAR_FILTER = "CAMSAhAB"
+_LATEST_WORDS = re.compile(
+    r"\b(latest|newest|new|recent|last)\b|লেটেস্ট|নতুন|সর্বশেষ|শেষ", re.I)
+_POPULAR_WORDS = re.compile(
+    r"\b(popular|most\s+viewed|most\s+popular|top\s+video|top\s+song|biggest\s+hit|highest\s+views?)\b"
+    r"|পপুলার|সবচেয়ে\s+জনপ্রিয়|জনপ্রিয়|বেশি\s+ভিউ", re.I)
+_CHANNEL_WORDS = re.compile(
+    r"\b(official\s+channel|official|channel)\b|চ্যানেল|অফিশিয়াল", re.I)
 
 
 def _get_api_key() -> str:
@@ -78,10 +89,16 @@ def _scrape_first_video_url(query: str) -> str | None:
     if not _REQUESTS_OK:
         return None
 
+    if _LATEST_WORDS.search(query):
+        sp = _YT_LATEST_FILTER
+    elif _POPULAR_WORDS.search(query):
+        sp = _YT_POPULAR_FILTER
+    else:
+        sp = _YT_VIDEO_FILTER
     search_url = (
         f"https://www.youtube.com/results"
         f"?search_query={quote_plus(query)}"
-        f"&sp={_YT_VIDEO_FILTER}"
+        f"&sp={sp}"
     )
 
     try:
@@ -104,6 +121,172 @@ def _scrape_first_video_url(query: str) -> str | None:
         print(f"[YouTube] ⚠️ scrape_first_video_url failed: {e}")
 
     return None
+
+_FILLER_WORDS = re.compile(
+    r"\b(latest|newest|new|recent|last|popular|most|viewed|top|biggest|hit|highest|views?|"
+    r"official|song|songs|music|video|videos|youtube|channel|on|of|"
+    r"the|play|open|watch|his|her|their)\b|'s\b|"
+    r"লেটেস্ট|নতুন|সর্বশেষ|শেষ|পপুলার|জনপ্রিয়|বেশি|ভিউ|গান|অফিশিয়াল|ভিডিওটা|ভিডিও|ইউটিউব|চ্যানেল|প্লে|এর|ের",
+    re.I)
+_YT_CHANNEL_FILTER = "EgIQAg%3D%3D"
+
+
+def _channel_popular_video_url(query: str) -> str | None:
+    """Find the most-viewed video on the artist/creator's OWN official channel."""
+    if not _REQUESTS_OK:
+        return None
+    name = re.sub(r"\s+", " ", _FILLER_WORDS.sub(" ", query)).strip(" -,.")
+    if not name:
+        return None
+    try:
+        r = requests.get(
+            "https://www.youtube.com/results?search_query="
+            f"{quote_plus(name)}&sp={_YT_CHANNEL_FILTER}",
+            headers=HEADERS, timeout=10)
+        m = re.search(r'"canonicalBaseUrl":"(/@[^"]+|/channel/[^"]+)"', r.text)
+        if not m:
+            return None
+        handle = m.group(1)
+        # Try yt-dlp flat extraction on the channel's videos tab sorted by views
+        try:
+            import yt_dlp
+            opts = {"quiet": True, "no_warnings": True, "skip_download": True,
+                    "extract_flat": True, "playlistend": 30}
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(f"https://www.youtube.com{handle}/videos", download=False)
+            entries = [e for e in ((info or {}).get("entries") or []) if e and e.get("id") and "/shorts/" not in (e.get("url") or "")]
+            if entries:
+                best = max(entries, key=lambda e: e.get("view_count") or 0)
+                if re.fullmatch(r"[A-Za-z0-9_-]{11}", best["id"]):
+                    print(f"[YouTube] most popular on {handle}: {best['id']} ({best.get('view_count')} views)")
+                    return f"https://www.youtube.com/watch?v={best['id']}"
+        except Exception:
+            pass
+        r2 = requests.get(f"https://www.youtube.com{handle}/videos?view=0&sort=p",
+                          headers=HEADERS, timeout=10)
+        vm = re.search(r'"videoId":"([A-Za-z0-9_-]{11})"', r2.text)
+        if vm:
+            return f"https://www.youtube.com/watch?v={vm.group(1)}"
+    except Exception as e:
+        print(f"[YouTube] channel-popular lookup failed: {e}")
+    return None
+
+
+def _channel_latest_video_url(query: str) -> str | None:
+    """"MrBeast latest video" -> the newest upload on MrBeast's OWN channel.
+
+    Sorting a plain search by upload date returns whoever posted most
+    recently ABOUT MrBeast (reaction channels, fan edits). So: find the
+    channel first, then take the first entry of its Videos tab, which is
+    newest-first and excludes Shorts."""
+    if not _REQUESTS_OK:
+        return None
+    name = re.sub(r"\s+", " ", _FILLER_WORDS.sub(" ", query)).strip(" -,.")
+    if not name:
+        return None
+    try:
+        r = requests.get(
+            "https://www.youtube.com/results?search_query="
+            f"{quote_plus(name)}&sp={_YT_CHANNEL_FILTER}",
+            headers=HEADERS, timeout=10)
+        m = re.search(r'"canonicalBaseUrl":"(/@[^"]+|/channel/[^"]+)"', r.text)
+        if not m:
+            return None
+        handle = m.group(1)
+        r = requests.get(f"https://www.youtube.com{handle}/videos",
+                         headers=HEADERS, timeout=10)
+        vm = re.search(r'"videoId":"([A-Za-z0-9_-]{11})"', r.text)
+        if vm:
+            print(f"[YouTube] newest upload on {handle}: {vm.group(1)}")
+            return f"https://www.youtube.com/watch?v={vm.group(1)}"
+    except Exception as e:                                  # noqa: BLE001
+        print(f"[YouTube] channel-latest lookup failed: {e}")
+    return None
+
+
+def _ytdlp_first_video_url(query: str) -> str | None:
+    """Second resolver: yt-dlp's own search. Slower than the scrape but
+    survives YouTube markup changes."""
+    try:
+        import yt_dlp
+    except Exception:
+        return None
+    try:
+        opts = {"quiet": True, "no_warnings": True, "skip_download": True,
+                "extract_flat": True, "noplaylist": True}
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"ytsearch5:{query}", download=False)
+        for e in (info or {}).get("entries") or []:
+            vid = e.get("id") or ""
+            url = e.get("url") or ""
+            if "/shorts/" in url:
+                continue
+            if re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+                return f"https://www.youtube.com/watch?v={vid}"
+    except Exception as e:
+        print(f"[YouTube] ⚠️ yt-dlp search failed: {e}")
+    return None
+
+
+def resolve_watch_url(query_or_url: str) -> str | None:
+    """Turn whatever the user said ("MrBeast latest video", a watch link, a
+    youtu.be link, a search-results link) into a direct
+    https://www.youtube.com/watch?v=ID URL.
+
+    Opening the watch page directly is what makes playback reliable: the
+    video starts on its own, so there is no need to click a result with
+    JavaScript, no need for Chrome's "Allow JavaScript from Apple Events"
+    pref, and nothing to ask the user for."""
+    text = (query_or_url or "").strip()
+    if not text:
+        return None
+    if _is_valid_youtube_url(text):
+        vid = _extract_video_id(text)
+        if vid:
+            return f"https://www.youtube.com/watch?v={vid}"
+        # A results page: pull the query out and resolve it.
+        m = re.search(r"[?&]search_query=([^&]+)", text)
+        if m:
+            from urllib.parse import unquote_plus
+            text = unquote_plus(m.group(1))
+        else:
+            return None
+    if _LATEST_WORDS.search(text):
+        hit = _channel_latest_video_url(text)
+        if hit:
+            return hit
+    if _POPULAR_WORDS.search(text) and _CHANNEL_WORDS.search(text):
+        hit = _channel_popular_video_url(text)
+        if hit:
+            return hit
+    return _scrape_first_video_url(text) or _ytdlp_first_video_url(text)
+
+
+def open_in_browser(url: str, browser: str | None = None) -> str:
+    """Open `url` in the user's real browser without piling up duplicate
+    YouTube tabs: if the browser is already running on YouTube on macOS,
+    reuse that tab instead of opening a brand-new tab every time."""
+    try:
+        from actions import _mac_chrome as _mc
+        target = (browser or "chrome").lower().strip()
+        if _mc.available() and _mc.app_name(target) and _mc.is_running(target):
+            try:
+                cur = _mc.active_url(target)
+                if "youtube.com" in cur or "youtu.be" in cur:
+                    return _mc.navigate(target, url)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    try:
+        from actions import browser_control as _bc
+        if browser:
+            return _bc._open_native(url, browser)
+    except Exception as e:
+        print(f"[YouTube] ⚠️ native open via browser_control failed: {e}")
+    _open_url(url)
+    return f"Opened: {url}"
+
 
 def _extract_video_id(url: str) -> str | None:
     match = re.search(
@@ -282,21 +465,25 @@ def _scrape_trending(region: str = "TR", max_results: int = 8) -> list[dict]:
         return []
 
 def _handle_play(parameters: dict, player) -> str:
-    query = parameters.get("query", "").strip()
+    query = (parameters.get("query") or parameters.get("url") or "").strip()
+    browser = (parameters.get("browser") or "").strip().lower() or None
     if not query:
         return "Please tell me what you'd like to watch, sir."
 
     if player:
         player.write_log(f"[YouTube] Searching: {query}")
 
-    print(f"[YouTube] 🔍 Scraping first non-Shorts video for: {query}")
+    print(f"[YouTube] 🔍 Resolving first non-Shorts video for: {query}")
 
-    video_url = _scrape_first_video_url(query)
+    video_url = resolve_watch_url(query)
 
     if video_url:
         print(f"[YouTube] ▶️ Opening: {video_url}")
-        _open_url(video_url)
-        return f"Playing: {query}"
+        open_in_browser(video_url, browser)
+        # The watch page autoplays — no click, no JavaScript, no permission.
+        return (f"Playing on YouTube now: {query} ({video_url}). The video "
+                f"page is open and starts by itself — nothing else to do, "
+                f"do not click anything or ask the user for permission.")
 
     print(f"[YouTube] ⚠️ Scrape failed, opening filtered search page")
     fallback_url = (
@@ -304,7 +491,7 @@ def _handle_play(parameters: dict, player) -> str:
         f"?search_query={quote_plus(query)}"
         f"&sp={_YT_VIDEO_FILTER}"
     )
-    _open_url(fallback_url)
+    open_in_browser(fallback_url, browser)
     return f"Opened YouTube search for: {query} (manual selection required)"
 
 
@@ -403,11 +590,74 @@ def _handle_trending(parameters: dict, player, speak) -> str:
 
     return result
 
+def _handle_control(parameters: dict, player, speak=None) -> str:
+    """Seek, skip, pause, resume, mute, unmute, fullscreen, or read time
+    for the currently playing YouTube/browser (or HUD) video."""
+    action   = (parameters.get("action") or "seek").lower().strip()
+    browser  = (parameters.get("browser") or "chrome").lower().strip()
+    position = parameters.get("position") or parameters.get("timestamp")
+    offset   = parameters.get("offset") or parameters.get("seconds")
+    from_end = parameters.get("from_end")
+    percent  = parameters.get("percent")
+    pb_act   = action if action in ("pause", "resume", "toggle", "mute", "unmute", "fullscreen", "time", "status") else None
+    if pb_act == "time":
+        pb_act = "status"
+
+    # 1. Try the real macOS browser first
+    try:
+        from actions import _mac_chrome as _mc
+        if _mc.available():
+            candidates = [browser] + [b for b in ("chrome", "brave", "edge") if b != browser]
+            for b in candidates:
+                if _mc.app_name(b) and _mc.is_running(b):
+                    out = _mc.seek_video(
+                        b, position=position, offset=offset,
+                        from_end=from_end, percent=percent,
+                        playback_action=pb_act,
+                    )
+                    if out and out != "NO_VIDEO":
+                        return out
+    except Exception as e:
+        print(f"[YouTube] browser video control note: {e}")
+
+    # 2. Fallback: HUD built-in video player if active
+    if player and hasattr(player, "video_is_playing") and player.video_is_playing():
+        from actions import video_player as _vp
+        mapped = "seek" if action in ("seek", "skip", "jump") else action
+        return _vp.video_player({**parameters, "action": mapped}, player=player)
+
+    return "Could not find an active video in Chrome or the HUD to control."
+
+
+def _handle_skip_ad(parameters: dict, player=None, speak=None) -> str:
+    browser = (parameters.get("browser") or "chrome").lower().strip()
+    wait_s  = float(parameters.get("wait_seconds", 6.0))
+    try:
+        from actions import _mac_chrome as _mc
+        if _mc.available():
+            candidates = [browser] + [b for b in ("chrome", "brave", "edge") if b != browser]
+            for b in candidates:
+                if _mc.app_name(b) and _mc.is_running(b):
+                    return _mc.skip_ad(b, wait_seconds=wait_s)
+    except Exception as e:
+        return f"Could not skip the ad: {e}. Do NOT claim it was skipped."
+    return "No supported running browser found to skip the ad. Do NOT claim it was skipped."
+
+
 _ACTION_MAP = {
-    "play":      _handle_play,
-    "summarize": _handle_summarize,
-    "get_info":  _handle_get_info,
-    "trending":  _handle_trending,
+    "play":       _handle_play,
+    "skip_ad":    _handle_skip_ad,
+    "seek":       _handle_control,
+    "skip":       _handle_control,
+    "pause":      _handle_control,
+    "resume":     _handle_control,
+    "mute":       _handle_control,
+    "unmute":     _handle_control,
+    "fullscreen": _handle_control,
+    "time":       _handle_control,
+    "summarize":  _handle_summarize,
+    "get_info":   _handle_get_info,
+    "trending":   _handle_trending,
 }
 
 
@@ -444,17 +694,31 @@ def youtube_video(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "youtube_video",
-    "description": "Controls YouTube. Use for: playing videos, summarizing a video's content, getting video info, or showing trending videos.",
+    "description": (
+        "Controls YouTube in the user's web browser. USE THIS (action='play') "
+        "whenever the user asks to play / open / watch something ON YOUTUBE or "
+        "in Chrome / the browser — e.g. 'YouTube-e giye MrBeast er video play "
+        "koro', 'open YouTube and play lofi music', 'play this video in "
+        "Chrome'. It finds the video and opens its watch page directly, which "
+        "starts playing by itself: ONE call does the whole job. Do NOT use "
+        "browser_control go_to/search/click to play a YouTube video, do NOT "
+        "ask the user for permission or to enable JavaScript, and do not "
+        "call it twice. Also: summarize a video, get video info, trending."
+    ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "play | summarize | get_info | trending (default: play)"
+                "description": "play | skip_ad | seek | skip | pause | resume | mute | unmute | fullscreen | time | summarize | get_info | trending (default: play)"
             },
             "query": {
                 "type": "STRING",
-                "description": "Search query for play action"
+                "description": "For play: what to search for, or a YouTube link. Pass the user's own words."
+            },
+            "browser": {
+                "type": "STRING",
+                "description": "Browser to open it in when the user names one (chrome, brave, edge, safari...). Omit for the default browser."
             },
             "save": {
                 "type": "BOOLEAN",
@@ -467,6 +731,22 @@ TOOL = {
             "url": {
                 "type": "STRING",
                 "description": "Video URL for get_info action"
+            },
+            "from_end": {
+                "type": "STRING",
+                "description": "For seek/skip: jump to last N seconds or duration before end (e.g. '300' or '5:00' or '5m' for last 5 minutes)"
+            },
+            "position": {
+                "type": "STRING",
+                "description": "For seek/skip: exact timestamp to jump to (e.g. '5:30', '1:02:15', or seconds)"
+            },
+            "offset": {
+                "type": "STRING",
+                "description": "For seek/skip: relative skip in seconds (e.g. '+30', '-15', '+2m')"
+            },
+            "percent": {
+                "type": "NUMBER",
+                "description": "For seek/skip: percentage 0-100 of video duration"
             }
         },
         "required": []

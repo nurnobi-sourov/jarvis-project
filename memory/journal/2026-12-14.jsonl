@@ -1,0 +1,376 @@
+{"ts": "2026-12-14T15:44:08+00:00", "event": "voice_tool_call", "tool": "emotion_adapt", "args": {"action": "detect", "text": "আমি কেমন আছি এটা হিন্দিতে বলো।"}}
+{"ts": "2026-12-14T15:44:08+00:00", "event": "voice_tool_result", "tool": "emotion_adapt", "result": "primary=neutral · confidence=0.00 · tone=neutral"}
+{"ts": "2026-12-14T15:44:15+00:00", "event": "voice_tool_call", "tool": "emotion_adapt", "args": {"text": "ইংলিশে", "action": "detect"}}
+{"ts": "2026-12-14T15:44:15+00:00", "event": "voice_tool_result", "tool": "emotion_adapt", "result": "primary=neutral · confidence=0.00 · tone=neutral"}
+{"ts": "2026-12-14T15:44:24+00:00", "event": "voice_tool_call", "tool": "grounded", "args": {"city": "Dhaka", "action": "weather"}}
+{"ts": "2026-12-14T15:44:26+00:00", "event": "voice_tool_result", "tool": "grounded", "result": "Weather:\n  [verified 0.85] Dhaka: mainly clear · 18.3°C · humidity 92% · wind 3 km/h\n  sources: open-meteo-forecast"}
+{"ts": "2026-12-14T15:44:29+00:00", "event": "voice_tool_call", "tool": "emotion_adapt", "args": {"action": "detect", "text": "চাইনিজ"}}
+{"ts": "2026-12-14T15:44:29+00:00", "event": "voice_tool_result", "tool": "emotion_adapt", "result": "primary=neutral · confidence=0.00 · tone=neutral"}
+{"ts": "2026-12-14T15:44:41+00:00", "event": "voice_tool_call", "tool": "grounded", "args": {"action": "snapshot"}}
+{"ts": "2026-12-14T15:44:41+00:00", "event": "voice_tool_result", "tool": "grounded", "result": "Situational snapshot:\n  [verified 1.00] Monday, December 14 2026, 09:44 PM +06\n  sources: system-clock/+06\n  [unknown 0.00] unknown location — no city provided and none stored in memory\n  [unknown 0.00] weather unknown — no city provided or stored"}
+{"ts": "2026-12-14T15:44:43+00:00", "event": "voice_tool_call", "tool": "emotion_adapt", "args": {"text": "এটাও সি এ পি এ এর সমস্যা নাকি? বস", "action": "detect"}}
+{"ts": "2026-12-14T15:44:43+00:00", "event": "voice_tool_result", "tool": "emotion_adapt", "result": "primary=neutral · confidence=0.00 · tone=neutral"}
+{"ts": "2026-12-14T15:52:20+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "Chrome"}}
+{"ts": "2026-12-14T15:52:22+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened Chrome."}
+{"ts": "2026-12-14T15:52:22+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "go_to", "browser": "chrome", "url": "https://www.youtube.com/results?search_query=MrBeast+latest+video&sp=CAI%253D"}}
+{"ts": "2026-12-14T15:52:22+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "[CONFIRMATION_PENDING] I have put a confirmation on screen for: Access your personal browser. Say ONE short sentence in the user's own language telling them you need them to confirm it on the HUD before you do it. Do not claim it is done."}
+{"ts": "2026-12-14T15:52:33+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "thumbnail", "action": "click", "browser": "chrome"}}
+{"ts": "2026-12-14T15:52:33+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Google Chrome needs JavaScript-from-AppleEvents enabled once: open Google Chrome → View menu → Developer → Allow JavaScript from Apple Events, then try again."}
+{"ts": "2026-12-14T15:52:34+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "screenshot", "browser": "chrome"}}
+{"ts": "2026-12-14T15:52:37+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Saved screenshot to /var/folders/qs/cz_6v_h97p1b5jk87h2l6d1w0000gn/T/Google_Chrome-rz59sk7h.png"}
+{"ts": "2026-12-14T15:53:05+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "a#video-title-link", "action": "click", "browser": "chrome"}}
+{"ts": "2026-12-14T15:53:21+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found (timeout): a#video-title-link"}
+{"ts": "2026-12-14T15:58:54+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "list_browsers"}}
+{"ts": "2026-12-14T15:58:54+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Running on your computer:\n  • chrome  (controllable — call attach)\n  • safari  (controllable — call attach)"}
+{"ts": "2026-12-14T15:59:56+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "close_all"}}
+{"ts": "2026-12-14T15:59:56+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "All browsers closed: none"}
+{"ts": "2026-12-14T16:04:48+00:00", "event": "voice_tool_call", "tool": "agent", "args": {"goal": "open Chrome, go to YouTube, search for MrBeast's latest video, and play it", "action": "plan"}}
+{"ts": "2026-12-14T16:04:52+00:00", "event": "voice_tool_result", "tool": "agent", "result": "Planned task #1 with 5 step(s). Worker will announce each one as it finishes."}
+{"ts": "2026-12-14T16:04:52+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "Chrome"}}
+{"ts": "2026-12-14T16:04:52+00:00", "event": "step_start", "task_id": 1, "step_id": 1, "tool": "open_app", "verb": "Open the Chrome browser", "args": {"app_name": "Chrome"}}
+{"ts": "2026-12-14T16:04:53+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened Chrome."}
+{"ts": "2026-12-14T16:04:53+00:00", "event": "step_done", "step_id": 1, "verb": "Open the Chrome browser", "tool": "open_app", "result": "Opened Chrome.", "repairs": 0}
+{"ts": "2026-12-14T16:04:53+00:00", "event": "step_start", "task_id": 1, "step_id": 2, "tool": "browser_control", "verb": "Navigate to YouTube", "args": {"action": "go_to", "text": "https://www.youtube.com"}}
+{"ts": "2026-12-14T16:04:54+00:00", "event": "step_verify_fail", "step_id": 2, "tool": "browser_control", "verify": {"kind": "url_contains", "text": "youtube.com"}, "result": "[CONFIRMATION_PENDING] I have put a confirmation on screen for: Access your personal browser. Say ONE short sentence in the user's own language telling them you need them to confirm it on the HUD before you do it. Do not claim it is done.", "why": "url is ''; wanted substring 'youtube.com'", "repairs": 0}
+{"ts": "2026-12-14T16:04:56+00:00", "event": "step_repair", "step_id": 2, "tool": "browser_control", "old": {"action": "go_to", "text": "https://www.youtube.com"}, "new": {"action": "go_to", "text": "https://www.youtube.com"}}
+{"ts": "2026-12-14T16:04:57+00:00", "event": "step_verify_fail", "step_id": 2, "tool": "browser_control", "verify": {"kind": "url_contains", "text": "youtube.com"}, "result": "[CONFIRMATION_PENDING] I have put a confirmation on screen for: Access your personal browser. Say ONE short sentence in the user's own language telling them you need them to confirm it on the HUD before you do it. Do not claim it is done.", "why": "url is ''; wanted substring 'youtube.com'", "repairs": 1}
+{"ts": "2026-12-14T16:05:00+00:00", "event": "step_repair", "step_id": 2, "tool": "browser_control", "old": {"action": "go_to", "text": "https://www.youtube.com"}, "new": {"action": "go_to", "text": "https://www.youtube.com"}}
+{"ts": "2026-12-14T16:05:00+00:00", "event": "step_verify_fail", "step_id": 2, "tool": "browser_control", "verify": {"kind": "url_contains", "text": "youtube.com"}, "result": "[CONFIRMATION_PENDING] I have put a confirmation on screen for: Access your personal browser. Say ONE short sentence in the user's own language telling them you need them to confirm it on the HUD before you do it. Do not claim it is done.", "why": "url is ''; wanted substring 'youtube.com'", "repairs": 2}
+{"ts": "2026-12-14T16:05:04+00:00", "event": "replan_ok", "task_id": 1, "step_id": 2, "reason": "url is ''; wanted substring 'youtube.com'", "new_step_ids": [6, 7, 8]}
+{"ts": "2026-12-14T16:05:04+00:00", "event": "step_start", "task_id": 1, "step_id": 6, "tool": "browser_control", "verb": "Navigate to YouTube", "args": {"action": "go_to", "text": "https://www.youtube.com"}}
+{"ts": "2026-12-14T16:05:04+00:00", "event": "step_done", "step_id": 6, "verb": "Navigate to YouTube", "tool": "browser_control", "result": "[CONFIRMATION_PENDING] I have put a confirmation on screen for: Access your personal browser. Say ONE short sentence in the user's own language telling them you need them to confirm it on the HUD before you do it. Do not claim it is done.", "repairs": 0}
+{"ts": "2026-12-14T16:05:04+00:00", "event": "step_start", "task_id": 1, "step_id": 7, "tool": "browser_control", "verb": "Search for latest MrBeast video", "args": {"action": "search", "text": "MrBeast latest video"}}
+{"ts": "2026-12-14T16:05:04+00:00", "event": "step_done", "step_id": 7, "verb": "Search for latest MrBeast video", "tool": "browser_control", "result": "[CONFIRMATION_PENDING] I have put a confirmation on screen for: Access your personal browser. Say ONE short sentence in the user's own language telling them you need them to confirm it on the HUD before you do it. Do not claim it is done.", "repairs": 0}
+{"ts": "2026-12-14T16:05:04+00:00", "event": "step_start", "task_id": 1, "step_id": 8, "tool": "browser_control", "verb": "Play the first video result", "args": {"action": "click", "text": "MrBeast"}}
+{"ts": "2026-12-14T16:05:04+00:00", "event": "step_done", "step_id": 8, "verb": "Play the first video result", "tool": "browser_control", "result": "[CONFIRMATION_PENDING] I have put a confirmation on screen for: Access your personal browser. Say ONE short sentence in the user's own language telling them you need them to confirm it on the HUD before you do it. Do not claim it is done.", "repairs": 0}
+{"ts": "2026-12-14T16:05:07+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "url": "https://www.youtube.com/results?search_query=MrBeast+latest+video&sp=CAI%253D", "action": "go_to"}}
+{"ts": "2026-12-14T16:05:11+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened: https://www.youtube.com/results?search_query=MrBeast+latest+video&sp=CAI%253D"}
+{"ts": "2026-12-14T16:05:16+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "text": "I Spent 7 Days In Solitary Confinement", "browser": "chrome"}}
+{"ts": "2026-12-14T16:05:16+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Google Chrome needs JavaScript-from-AppleEvents enabled once: open Google Chrome → View menu → Developer → Allow JavaScript from Apple Events, then try again."}
+{"ts": "2026-12-14T16:05:53+00:00", "event": "voice_tool_call", "tool": "emotion_adapt", "args": {"action": "detect", "text": "কাজ করতে হবে না। কাজটা অফ করো।"}}
+{"ts": "2026-12-14T16:05:53+00:00", "event": "voice_tool_result", "tool": "emotion_adapt", "result": "primary=neutral · confidence=0.00 · tone=neutral"}
+{"ts": "2026-12-14T16:11:38+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "list_tabs"}}
+{"ts": "2026-12-14T16:11:38+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Open tabs:\n  [0]   —  about:blank\n  [1]   —  about:blank\n  [2] New tab  —  chrome://newtab/ ◀ active"}
+{"ts": "2026-12-14T16:11:39+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "action": "new_tab"}}
+{"ts": "2026-12-14T16:11:39+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in your default browser: https://www.youtube.com"}
+{"ts": "2026-12-14T16:12:23+00:00", "event": "voice_tool_call", "tool": "emotion_adapt", "args": {"text": "আচ্ছা এই জাভাস্ক্রিপ্ট এই এই যে তুমি যে জাভাস্ক্রিপ্ট এর কথাটা বারবার বলতেছো এই জিনিসটা কি কোন মতে অফ করা যাবে? বারবার এই জাভাস্ক্রিপ্ট অন করাটা জিনিসটা বিরক্তবোধ", "action": "detect"}}
+{"ts": "2026-12-14T16:12:23+00:00", "event": "voice_tool_result", "tool": "emotion_adapt", "result": "primary=neutral · confidence=0.00 · tone=neutral"}
+{"ts": "2026-12-14T16:14:07+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_url", "browser": "chrome"}}
+{"ts": "2026-12-14T16:14:07+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "https://www.youtube.com/"}
+{"ts": "2026-12-14T16:14:09+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_text"}}
+{"ts": "2026-12-14T16:14:09+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "[CONFIRMATION_PENDING] I have put a confirmation on screen for: Access your personal browser. Say ONE short sentence in the user's own language telling them you need them to confirm it on the HUD before you do it. Do not claim it is done."}
+{"ts": "2026-12-14T16:14:09+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "switch_tab", "title_contains": "YouTube"}}
+{"ts": "2026-12-14T16:14:09+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Switched to tab: YouTube"}
+{"ts": "2026-12-14T16:14:10+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "selector": "#video-title"}}
+{"ts": "2026-12-14T16:14:22+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found (timeout): #video-title"}
+{"ts": "2026-12-14T16:14:25+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "list_tabs", "browser": "chrome"}}
+{"ts": "2026-12-14T16:14:26+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Open tabs:\n  [0] YouTube  —  https://www.youtube.com/ ◀ active"}
+{"ts": "2026-12-14T16:14:26+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "query": "MrBeast latest video", "action": "search"}}
+{"ts": "2026-12-14T16:14:28+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened: https://www.google.com/search?q=MrBeast+latest+video&sei=4hUga6LFPOaT4-EP7omGqAc"}
+{"ts": "2026-12-14T16:14:40+00:00", "event": "voice_tool_call", "tool": "vision_stream", "args": {"action": "start", "source": "camera"}}
+{"ts": "2026-12-14T16:14:40+00:00", "event": "voice_tool_result", "tool": "vision_stream", "result": "[CONFIRMATION_PENDING] I have put a confirmation on screen for: Watch camera continuously. Say ONE short sentence in the user's own language telling them you need them to confirm it on the HUD before you do it. Do not claim it is done."}
+{"ts": "2026-12-14T16:15:02+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "list_tabs", "browser": "chrome"}}
+{"ts": "2026-12-14T16:15:02+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No open tabs."}
+{"ts": "2026-12-14T16:15:03+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_state", "browser": "chrome"}}
+{"ts": "2026-12-14T16:15:04+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=; title=; tabs=0"}
+{"ts": "2026-12-14T16:15:28+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "Chrome"}}
+{"ts": "2026-12-14T16:15:29+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened Chrome."}
+{"ts": "2026-12-14T16:15:30+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "browser": "chrome", "action": "go_to"}}
+{"ts": "2026-12-14T16:15:32+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened: https://www.youtube.com/"}
+{"ts": "2026-12-14T16:15:33+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "search", "engine": "google", "browser": "chrome", "query": "MrBeast YouTube profile"}}
+{"ts": "2026-12-14T16:15:34+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened: https://www.google.com/search?q=MrBeast+YouTube+profile"}
+{"ts": "2026-12-14T16:15:34+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "text": "MrBeast - YouTube", "action": "click"}}
+{"ts": "2026-12-14T16:15:36+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Google Chrome needs JavaScript-from-AppleEvents enabled once: open Google Chrome → View menu → Developer → Allow JavaScript from Apple Events, then try again."}
+{"ts": "2026-12-14T16:21:35+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "Chrome"}}
+{"ts": "2026-12-14T16:21:36+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened Chrome."}
+{"ts": "2026-12-14T16:21:37+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "new_tab", "url": "https://www.youtube.com", "browser": "chrome"}}
+{"ts": "2026-12-14T16:21:37+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.youtube.com"}
+{"ts": "2026-12-14T16:21:38+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"engine": "youtube", "action": "search", "browser": "chrome", "query": "MrBeast"}}
+{"ts": "2026-12-14T16:21:39+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.google.com/search?q=MrBeast"}
+{"ts": "2026-12-14T16:21:39+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "click", "text": "MrBeast - YouTube"}}
+{"ts": "2026-12-14T16:21:40+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: MrBeast - YouTube"}
+{"ts": "2026-12-14T16:21:41+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "screenshot", "browser": "chrome"}}
+{"ts": "2026-12-14T16:21:41+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "[CONFIRMATION_PENDING] I have put a confirmation on screen for: Access your personal browser. Say ONE short sentence in the user's own language telling them you need them to confirm it on the HUD before you do it. Do not claim it is done."}
+{"ts": "2026-12-14T16:21:56+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "selector": "#contents > ytd-channel-renderer > a"}}
+{"ts": "2026-12-14T16:22:08+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found (timeout): #contents > ytd-channel-renderer > a"}
+{"ts": "2026-12-14T16:22:08+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "close_all", "browser": "chrome"}}
+{"ts": "2026-12-14T16:22:08+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "All browsers closed: chrome"}
+{"ts": "2026-12-14T16:22:09+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "browser": "chrome", "action": "new_tab"}}
+{"ts": "2026-12-14T16:22:09+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.youtube.com"}
+{"ts": "2026-12-14T16:22:10+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "search", "engine": "youtube", "query": "MrBeast", "browser": "chrome"}}
+{"ts": "2026-12-14T16:22:10+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.google.com/search?q=MrBeast"}
+{"ts": "2026-12-14T16:22:25+00:00", "event": "voice_tool_call", "tool": "video_player", "args": {"source": "MrBeast latest video", "action": "play"}}
+{"ts": "2026-12-14T16:22:25+00:00", "event": "voice_tool_result", "tool": "video_player", "result": "status=opening source=MrBeast latest video"}
+{"ts": "2026-12-14T16:24:44+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "open_app"}}
+{"ts": "2026-12-14T16:24:44+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Unknown browser action: 'open_app'"}
+{"ts": "2026-12-14T16:25:12+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "Chrome"}}
+{"ts": "2026-12-14T16:25:14+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened Chrome."}
+{"ts": "2026-12-14T16:25:15+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "action": "go_to", "browser": "chrome"}}
+{"ts": "2026-12-14T16:25:19+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened: https://www.youtube.com/"}
+{"ts": "2026-12-14T16:25:28+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "text": "MrBeast", "action": "type", "selector": "input[name=\"search_query\"]"}}
+{"ts": "2026-12-14T16:25:30+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Typed 7 characters into Google Chrome."}
+{"ts": "2026-12-14T16:25:30+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"key": "Enter", "action": "press", "browser": "chrome"}}
+{"ts": "2026-12-14T16:25:31+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Google Chrome needs JavaScript-from-AppleEvents enabled once: open Google Chrome → View menu → Developer → Allow JavaScript from Apple Events, then try again."}
+{"ts": "2026-12-14T16:25:47+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_text"}}
+{"ts": "2026-12-14T16:25:48+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "[Title] YouTube\n\nYouTube About Press Copyright Contact us Creators Advertise Developers Terms Privacy Policy & Safety How YouTube works Test new features &copy; 2026 Google LLC"}
+{"ts": "2026-12-14T16:25:50+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "input#search", "action": "type", "browser": "chrome", "text": "MrBeast"}}
+{"ts": "2026-12-14T16:25:50+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Typed 7 characters into Google Chrome."}
+{"ts": "2026-12-14T16:25:52+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "press", "key": "Enter", "browser": "chrome"}}
+{"ts": "2026-12-14T16:25:52+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Google Chrome needs JavaScript-from-AppleEvents enabled once: open Google Chrome → View menu → Developer → Allow JavaScript from Apple Events, then try again."}
+{"ts": "2026-12-14T16:26:15+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "press", "key": "Enter"}}
+{"ts": "2026-12-14T16:26:15+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T16:27:13+00:00", "event": "voice_tool_call", "tool": "grounded", "args": {"action": "fact_check", "claim": "current price of Bitcoin (BTC)"}}
+{"ts": "2026-12-14T16:27:18+00:00", "event": "voice_tool_result", "tool": "grounded", "result": "Fact check:\n  [unknown 0.00] no external sources for claim: current price of Bitcoin (BTC)"}
+{"ts": "2026-12-14T16:27:22+00:00", "event": "voice_tool_call", "tool": "market_research", "args": {"asset": "BTC"}}
+{"ts": "2026-12-14T16:27:24+00:00", "event": "voice_tool_result", "tool": "market_research", "result": "স্যার, Bitcoin-এর 1d analysis শেষ। সিদ্ধান্ত: NO TRADE। এখনই নতুন trade entry করবেন না। Signal পরিষ্কার হওয়া পর্যন্ত অপেক্ষা করুন। Entry: কোনো valid entry এখনো নেই। Stop-loss: প্রযোজ্য নয়। Target: প্রযোজ্য নয়। Risk-reward: প্রযোজ্য নয়। কারণ: Multi-timeframe bias mixed, direction নিশ্চিত নয়। পরবর্তী ধাপ: EMA ও trend confirmation-এর শর্ত পূরণ হলে বা clear breakout এলে আবার research করব। Trend forecast: Trend state: DOWNTREND। short-term (15m, 1h): DOWNTREND; medium-term (1d, 4h): DOWNTREND। Horizon hint: next few hours to several days (short- and medium-term aligned)। Spot guidance: CONSIDE"}
+{"ts": "2026-12-14T16:27:41+00:00", "event": "voice_tool_call", "tool": "web_search", "args": {"query": "current Bitcoin price in USD", "mode": "price"}}
+{"ts": "2026-12-14T16:27:47+00:00", "event": "voice_tool_result", "tool": "web_search", "result": "No results found for: current Bitcoin price in USD"}
+{"ts": "2026-12-14T16:30:20+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "Chrome"}}
+{"ts": "2026-12-14T16:30:21+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened Chrome."}
+{"ts": "2026-12-14T16:30:22+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "go_to", "url": "https://www.youtube.com", "browser": "chrome"}}
+{"ts": "2026-12-14T16:30:22+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.youtube.com"}
+{"ts": "2026-12-14T16:30:31+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "selector": "input[name=\"search_query\"]", "clear_first": true, "text": "MrBeast", "action": "type"}}
+{"ts": "2026-12-14T16:30:31+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Typed into chrome."}
+{"ts": "2026-12-14T16:30:32+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "press", "key": "Enter"}}
+{"ts": "2026-12-14T16:30:33+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T16:30:43+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "text": "MrBeast", "action": "click"}}
+{"ts": "2026-12-14T16:30:43+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: MrBeast"}
+{"ts": "2026-12-14T16:30:53+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "text": "Videos", "action": "click"}}
+{"ts": "2026-12-14T16:30:53+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Videos"}
+{"ts": "2026-12-14T16:30:54+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "text": "Popular", "browser": "chrome"}}
+{"ts": "2026-12-14T16:30:55+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Popular"}
+{"ts": "2026-12-14T16:30:55+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_text"}}
+{"ts": "2026-12-14T16:30:56+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "BD\nSkip navigation\nCreate\nHome\nShorts\nSubscriptions\nYou\nMrBeast\n@MrBeast\n530M\n1K\nSUBSCRIBE FOR A COOKIE! \n...more\n Instagram\nand 2 more links\nSubscribe\nHome\nVideos\nShorts\nShows\nPosts\nLatest\nPopular\nOldest\n25:42\n$456,000 Squid Game In Real Life!\n995M\n5y ago\n10:31\n$1 vs $500,000 Plane Ticket!\n625M\n3y ago\n15:37\n$1 vs $100,000,000 Car!\n607M\n3y ago\n14:47\n$1 vs $1,000,000,000 Yacht!\n591M\n3y ago\n17:44\nLast To Leave Circle Wins $500,000\n568M\n5y ago\n19:42\n$10,000 Every Day You Survive In A Grocery Store\n563M\n3y ago\n20:45\n7 Days Stranded On An Island\n548M\n2y ago\n41:27\n50 YouTubers Fight For $1,000,000\n5"}
+{"ts": "2026-12-14T16:30:56+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "$456,000 Squid Game In Real Life!", "action": "click", "browser": "chrome"}}
+{"ts": "2026-12-14T16:30:57+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: $456,000 Squid Game In Real Life!"}
+{"ts": "2026-12-14T16:31:10+00:00", "event": "voice_tool_call", "tool": "screen_process", "args": {"text": "What's on the live screen right now? Can you see the video playing, and is there anything specific happening on top of it?", "angle": "screen"}}
+{"ts": "2026-12-14T16:31:10+00:00", "event": "voice_tool_result", "tool": "screen_process", "result": "[VISION_ACTIVE] Screen captured and attached to this same exchange. Do not acknowledge and do not answer yet — the image is arriving with this result. Reply once, from what you actually see in it."}
+{"ts": "2026-12-14T16:31:26+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "text": "Skip", "action": "click"}}
+{"ts": "2026-12-14T16:31:27+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Skip"}
+{"ts": "2026-12-14T16:31:29+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": ".ytp-ad-skip-button-container", "browser": "chrome", "action": "click"}}
+{"ts": "2026-12-14T16:31:29+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found on active tab: .ytp-ad-skip-button-container"}
+{"ts": "2026-12-14T16:31:45+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Skip Ad", "browser": "chrome", "action": "click"}}
+{"ts": "2026-12-14T16:31:45+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: Skip Ad"}
+{"ts": "2026-12-14T16:31:46+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "browser": "chrome", "text": "Skip advertisement"}}
+{"ts": "2026-12-14T16:31:46+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: Skip advertisement"}
+{"ts": "2026-12-14T16:31:47+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "pressed", "browser": "chrome", "key": "Tab"}}
+{"ts": "2026-12-14T16:31:51+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Unknown browser action: 'pressed'"}
+{"ts": "2026-12-14T16:32:06+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "close_tab"}}
+{"ts": "2026-12-14T16:32:06+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Closed tab in Google Chrome."}
+{"ts": "2026-12-14T16:32:15+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "list_tabs"}}
+{"ts": "2026-12-14T16:32:15+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No open tabs."}
+{"ts": "2026-12-14T16:32:21+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "close_tab"}}
+{"ts": "2026-12-14T16:32:21+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No active tab to close."}
+{"ts": "2026-12-14T16:32:35+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_state"}}
+{"ts": "2026-12-14T16:32:36+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=; title=; tabs=0"}
+{"ts": "2026-12-14T16:32:56+00:00", "event": "voice_tool_call", "tool": "vision_stream", "args": {"action": "status"}}
+{"ts": "2026-12-14T16:32:56+00:00", "event": "voice_tool_result", "tool": "vision_stream", "result": "Vision stream not running."}
+{"ts": "2026-12-14T16:32:56+00:00", "event": "voice_tool_call", "tool": "screen_process", "args": {"angle": "screen", "text": "What is currently displayed on my screen? Can you see what I am referring to as 'running'?"}}
+{"ts": "2026-12-14T16:32:56+00:00", "event": "voice_tool_result", "tool": "screen_process", "result": "[VISION_ACTIVE] Screen captured and attached to this same exchange. Do not acknowledge and do not answer yet — the image is arriving with this result. Reply once, from what you actually see in it."}
+{"ts": "2026-12-14T16:32:57+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_state"}}
+{"ts": "2026-12-14T16:32:58+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=; title=; tabs=0"}
+{"ts": "2026-12-14T16:32:59+00:00", "event": "voice_tool_call", "tool": "browser_flow", "args": {"action": "detect_captcha"}}
+{"ts": "2026-12-14T16:32:59+00:00", "event": "voice_tool_result", "tool": "browser_flow", "result": "captcha detected=False likely=False confidence=0.00\n"}
+{"ts": "2026-12-14T16:33:00+00:00", "event": "voice_tool_call", "tool": "crm", "args": {"action": "list_contacts"}}
+{"ts": "2026-12-14T16:33:00+00:00", "event": "voice_tool_result", "tool": "crm", "result": "No contacts."}
+{"ts": "2026-12-14T16:33:01+00:00", "event": "voice_tool_call", "tool": "emotion_adapt", "args": {"action": "detect", "text": "running আমার ভিডিওটা রানিং আমার স্ক্রিনে কি চলতেছে জানো? দেখতেসো?"}}
+{"ts": "2026-12-14T16:33:01+00:00", "event": "voice_tool_result", "tool": "emotion_adapt", "result": "primary=neutral · confidence=0.00 · tone=neutral"}
+{"ts": "2026-12-14T16:33:02+00:00", "event": "voice_tool_call", "tool": "screen_process", "args": {"text": "The user is asking what is currently 'running' on their screen, referring to visual contents. Describe the active window and main content visible.", "angle": "screen"}}
+{"ts": "2026-12-14T16:33:02+00:00", "event": "voice_tool_result", "tool": "screen_process", "result": "[VISION_ACTIVE] Screen captured and attached to this same exchange. Do not acknowledge and do not answer yet — the image is arriving with this result. Reply once, from what you actually see in it."}
+{"ts": "2026-12-14T16:33:27+00:00", "event": "voice_tool_call", "tool": "computer_settings", "args": {"action": "pause_video"}}
+{"ts": "2026-12-14T16:33:27+00:00", "event": "voice_tool_result", "tool": "computer_settings", "result": "Done: pause_video."}
+{"ts": "2026-12-14T16:33:31+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "selector": ".ytp-progress-bar", "action": "click"}}
+{"ts": "2026-12-14T16:33:40+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found (timeout): .ytp-progress-bar"}
+{"ts": "2026-12-14T16:33:40+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "5", "browser": "chrome", "action": "keystroke"}}
+{"ts": "2026-12-14T16:33:41+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Typed 1 characters into Google Chrome."}
+{"ts": "2026-12-14T16:33:42+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "modifiers": "alt", "text": "5", "action": "shortcut"}}
+{"ts": "2026-12-14T16:33:43+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Pressed alt+ in Google Chrome."}
+{"ts": "2026-12-14T16:33:45+00:00", "event": "voice_tool_call", "tool": "browser_flow", "args": {"action": "run_sequence", "steps": "[\n  {\"action\": \"get_url\", \"browser\": \"chrome\"},\n  {\"action\": \"get_text\", \"browser\": \"chrome\"}\n]"}}
+{"ts": "2026-12-14T16:33:49+00:00", "event": "voice_tool_result", "tool": "browser_flow", "result": "status=ok\nran 2 step(s)"}
+{"ts": "2026-12-14T16:33:50+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"direction": "down", "browser": "chrome", "action": "scroll"}}
+{"ts": "2026-12-14T16:33:50+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down ×1 in Google Chrome."}
+{"ts": "2026-12-14T16:34:41+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "close_tab"}}
+{"ts": "2026-12-14T16:34:41+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No active tab to close."}
+{"ts": "2026-12-14T16:34:55+00:00", "event": "voice_tool_call", "tool": "computer_settings", "args": {"action": "close_app", "value": "Google Chrome"}}
+{"ts": "2026-12-14T16:34:55+00:00", "event": "voice_tool_result", "tool": "computer_settings", "result": "Done: close_app."}
+{"ts": "2026-12-14T16:35:06+00:00", "event": "voice_tool_call", "tool": "shutdown_jarvis", "args": {}}
+{"ts": "2026-12-14T16:35:06+00:00", "event": "voice_tool_result", "tool": "shutdown_jarvis", "result": "Done."}
+{"ts": "2026-12-14T16:42:54+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "chrome"}}
+{"ts": "2026-12-14T16:42:55+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened chrome."}
+{"ts": "2026-12-14T16:42:56+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "new_tab", "url": "https://www.google.com"}}
+{"ts": "2026-12-14T16:42:56+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.google.com"}
+{"ts": "2026-12-14T16:42:58+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"query": "$456,000 Squid Game In Real Life! MrBeast", "action": "search", "browser": "chrome", "engine": "youtube"}}
+{"ts": "2026-12-14T16:42:58+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com/results?search_query=$456,000+Squid+Game+In+Real+Life!+MrBeast in Google Chrome."}
+{"ts": "2026-12-14T16:42:59+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "text": "$456,000 Squid Game In Real Life!", "browser": "chrome"}}
+{"ts": "2026-12-14T16:43:00+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: $456,000 Squid Game In Real Life!"}
+{"ts": "2026-12-14T16:43:19+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "browser": "chrome", "text": "Skip"}}
+{"ts": "2026-12-14T16:43:19+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Skip"}
+{"ts": "2026-12-14T16:43:31+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Skip Ad", "action": "click", "browser": "chrome"}}
+{"ts": "2026-12-14T16:43:31+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: Skip Ad"}
+{"ts": "2026-12-14T16:43:52+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": ".ytp-play-button", "browser": "chrome", "action": "click"}}
+{"ts": "2026-12-14T16:43:52+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked selector: .ytp-play-button"}
+{"ts": "2026-12-14T16:43:55+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"from_end": "0:05", "browser": "chrome", "action": "seek_video"}}
+{"ts": "2026-12-14T16:43:56+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 25:36 / 25:41 (playing)."}
+{"ts": "2026-12-14T16:44:00+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "seek_video", "browser": "chrome", "from_end": "300"}}
+{"ts": "2026-12-14T16:44:00+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 20:41 / 25:41 (playing)."}
+{"ts": "2026-12-14T16:44:04+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "seek_video", "from_end": "302"}}
+{"ts": "2026-12-14T16:44:04+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 20:39 / 25:41 (playing)."}
+{"ts": "2026-12-14T16:44:24+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "close_all", "browser": "chrome"}}
+{"ts": "2026-12-14T16:44:24+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Closed 1 tab(s) in Google Chrome."}
+{"ts": "2026-12-14T16:44:33+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "close_tab"}}
+{"ts": "2026-12-14T16:44:38+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Tab closed."}
+{"ts": "2026-12-14T16:44:38+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "close_tab"}}
+{"ts": "2026-12-14T16:44:38+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No active tab to close."}
+{"ts": "2026-12-14T16:44:46+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "close_all", "browser": "chrome"}}
+{"ts": "2026-12-14T16:44:46+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "All browsers closed: chrome | Closed 1 tab(s) in Google Chrome."}
+{"ts": "2026-12-14T16:45:11+00:00", "event": "voice_tool_call", "tool": "shutdown_jarvis", "args": {}}
+{"ts": "2026-12-14T16:45:11+00:00", "event": "voice_tool_result", "tool": "shutdown_jarvis", "result": "Done."}
+{"ts": "2026-12-14T16:50:41+00:00", "event": "voice_tool_call", "tool": "shutdown_jarvis", "args": {}}
+{"ts": "2026-12-14T16:50:41+00:00", "event": "voice_tool_result", "tool": "shutdown_jarvis", "result": "Done."}
+{"ts": "2026-12-14T16:51:01+00:00", "event": "voice_tool_call", "tool": "shutdown_jarvis", "args": {}}
+{"ts": "2026-12-14T16:51:01+00:00", "event": "voice_tool_result", "tool": "shutdown_jarvis", "result": "Done."}
+{"ts": "2026-12-14T16:53:12+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "trending"}}
+{"ts": "2026-12-14T16:53:13+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Top trending videos in TR:\n1. Try searching to get started — Unknown\n2. Keyboard shortcuts — Unknown\n3. Playback — Unknown\n4. General — Unknown\n5. Subtitles and closed captions — Unknown\n6. Spherical Videos — Unknown"}
+{"ts": "2026-12-14T16:53:18+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"query": "Harry Potter video", "action": "play"}}
+{"ts": "2026-12-14T16:53:19+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: Harry Potter video (https://www.youtube.com/watch?v=5wUzpKCAD6k). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-14T16:53:33+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"offset": "+60", "action": "seek"}}
+{"ts": "2026-12-14T16:53:34+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Video now at 1:11 / 2:54 (playing)."}
+{"ts": "2026-12-14T16:54:49+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"query": "Yo Yo Honey Singh most popular song", "action": "play", "browser": "chrome"}}
+{"ts": "2026-12-14T16:54:50+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: Yo Yo Honey Singh most popular song (https://www.youtube.com/watch?v=NbyHNASFi6U). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-14T16:55:09+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"browser": "chrome", "query": "Yo Yo Honey Singh official channel most popular song", "action": "play"}}
+{"ts": "2026-12-14T16:55:10+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: Yo Yo Honey Singh official channel most popular song (https://www.youtube.com/watch?v=5oExKMYIE9U). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-14T16:55:19+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_state"}}
+{"ts": "2026-12-14T16:55:20+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/watch?v=5oExKMYIE9U; title=(112) KALAASTAR - Full Video | Honey 3.0 | Yo Yo Honey Singh & Sonakshi Sinha | Zee Music Originals ; tabs=2"}
+{"ts": "2026-12-14T16:55:43+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "new_tab", "url": "https://www.youtube.com/@YoYoHoneySingh/videos"}}
+{"ts": "2026-12-14T16:55:43+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in your default browser: https://www.youtube.com/@YoYoHoneySingh/videos"}
+{"ts": "2026-12-14T16:55:57+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "list_tabs"}}
+{"ts": "2026-12-14T16:55:58+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Open tabs:\n  [0] (112) Blue Eyes Full Video Song Yo Yo Honey Singh | Blockbus  —  https://www.youtube.com/watch?v=NbyHNASFi6U\n  [1] (112) KALAASTAR - Full Video | Honey 3.0 | Yo Yo Honey Singh  —  https://www.youtube.com/watch?v=5oExKMYIE9U\n  [2] (112) Yo Yo Honey Singh - YouTube  —  https://www.youtube.com/yoyohoneysingh/videos ◀ active"}
+{"ts": "2026-12-14T16:55:58+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"index": 0, "action": "close_tab"}}
+{"ts": "2026-12-14T16:55:59+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Closed tab in Google Chrome."}
+{"ts": "2026-12-14T16:55:59+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"index": 1, "action": "close_tab"}}
+{"ts": "2026-12-14T16:55:59+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Closed tab in Google Chrome."}
+{"ts": "2026-12-14T16:56:17+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "go_to", "url": "https://www.youtube.com"}}
+{"ts": "2026-12-14T16:56:17+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com in Google Chrome."}
+{"ts": "2026-12-14T16:56:26+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "type", "selector": "input#search", "text": "singers"}}
+{"ts": "2026-12-14T16:56:26+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find a field for: input#search"}
+{"ts": "2026-12-14T16:56:26+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"key": "enter", "action": "press"}}
+{"ts": "2026-12-14T16:56:27+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T16:56:28+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "singers", "action": "type", "selector": "input#search"}}
+{"ts": "2026-12-14T16:56:28+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find a field for: input#search"}
+{"ts": "2026-12-14T16:56:29+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_text"}}
+{"ts": "2026-12-14T16:56:29+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "BD\nSkip navigation\nCreate\n9+\nHome\nShorts\nSubscriptions\nAli Hossain\nKhalid Farhan\nAjaira Public Official\nLearn with Sumit - LWS - Bangladesh\nNazar\nRussel A Kawser\nArshil Haque\nShow more\nYou\nHistory\nPlaylists\nWatch later\nLiked videos\nYour videos\nDownloads\nMore from YouTube\nTry Premium for $0\nYouTube Music\nYouTube Kids\nYouTube Labs\nExplore\nMusic\nGaming\nPlayables\nShow more\nReport history\nAboutPressCopyrightContact usCreatorsAdvertiseDevelopers\nTermsPrivacyPolicy & SafetyHow YouTube worksTest new features\n© 2026 Google LLC\nCustom feed\nAll\nMusic\nMixes\nAI\nT-Series\nGaming\nMusic industry\nIndian pop mus"}
+{"ts": "2026-12-14T16:56:30+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"y": 25, "action": "click", "x": 610}}
+{"ts": "2026-12-14T16:56:30+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked (610, 25) [left]"}
+{"ts": "2026-12-14T16:56:31+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "type", "text": "singers"}}
+{"ts": "2026-12-14T16:56:31+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: singers"}
+{"ts": "2026-12-14T16:56:32+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"key": "enter", "action": "key"}}
+{"ts": "2026-12-14T16:56:32+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Unknown action: 'key'"}
+{"ts": "2026-12-14T16:56:33+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"key": "enter", "action": "press"}}
+{"ts": "2026-12-14T16:56:33+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T16:56:48+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "input#search", "action": "type", "text": "Yo Yo Honey Singh"}}
+{"ts": "2026-12-14T16:56:49+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find a field for: input#search"}
+{"ts": "2026-12-14T16:56:49+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"y": 25, "x": 610, "action": "click"}}
+{"ts": "2026-12-14T16:56:50+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked (610, 25) [left]"}
+{"ts": "2026-12-14T16:56:50+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "hotkey", "keys": "ctrl+a"}}
+{"ts": "2026-12-14T16:56:50+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Hotkey: ctrl+a"}
+{"ts": "2026-12-14T16:56:51+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"key": "backspace", "action": "press"}}
+{"ts": "2026-12-14T16:56:51+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: backspace"}
+{"ts": "2026-12-14T16:56:52+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "type", "text": "Yo Yo Honey Singh"}}
+{"ts": "2026-12-14T16:56:53+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: Yo Yo Honey Singh"}
+{"ts": "2026-12-14T16:56:54+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"key": "enter", "action": "press"}}
+{"ts": "2026-12-14T16:56:54+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T16:57:01+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "click", "y": 25, "x": 610}}
+{"ts": "2026-12-14T16:57:02+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked (610, 25) [left]"}
+{"ts": "2026-12-14T16:57:02+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"keys": "ctrl+a", "action": "hotkey"}}
+{"ts": "2026-12-14T16:57:02+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Hotkey: ctrl+a"}
+{"ts": "2026-12-14T16:57:02+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "backspace"}}
+{"ts": "2026-12-14T16:57:02+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: backspace"}
+{"ts": "2026-12-14T16:57:02+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "type", "text": "Yo Yo Honey Singh"}}
+{"ts": "2026-12-14T16:57:03+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: Yo Yo Honey Singh"}
+{"ts": "2026-12-14T16:57:03+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "enter"}}
+{"ts": "2026-12-14T16:57:03+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T16:57:44+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_state"}}
+{"ts": "2026-12-14T16:57:45+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/; title=(112) YouTube; tabs=1"}
+{"ts": "2026-12-14T16:57:46+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Yo Yo Honey Singh", "clear_first": true, "action": "type", "selector": "#search-input input"}}
+{"ts": "2026-12-14T16:57:46+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find a field for: #search-input input"}
+{"ts": "2026-12-14T16:57:47+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "screenshot"}}
+{"ts": "2026-12-14T16:57:48+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Saved screenshot to /var/folders/qs/cz_6v_h97p1b5jk87h2l6d1w0000gn/T/Google_Chrome-gocvxn2v.png"}
+{"ts": "2026-12-14T16:57:48+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"x": 415, "y": 122, "action": "click"}}
+{"ts": "2026-12-14T16:57:49+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked (415, 122) [left]"}
+{"ts": "2026-12-14T16:57:49+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"keys": "ctrl+a", "action": "hotkey"}}
+{"ts": "2026-12-14T16:57:49+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Hotkey: ctrl+a"}
+{"ts": "2026-12-14T16:57:50+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "backspace"}}
+{"ts": "2026-12-14T16:57:50+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: backspace"}
+{"ts": "2026-12-14T16:57:51+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"text": "Yo Yo Honey Singh", "action": "type"}}
+{"ts": "2026-12-14T16:57:52+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: Yo Yo Honey Singh"}
+{"ts": "2026-12-14T16:57:53+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"key": "enter", "action": "press"}}
+{"ts": "2026-12-14T16:57:53+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T16:57:55+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "enter"}}
+{"ts": "2026-12-14T16:57:55+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T16:58:09+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_state"}}
+{"ts": "2026-12-14T16:58:10+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/; title=(112) YouTube; tabs=1"}
+{"ts": "2026-12-14T16:58:11+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "input[id=\"search\"]", "action": "type", "text": "Yo Yo Honey Singh"}}
+{"ts": "2026-12-14T16:58:11+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find a field for: input[id=\"search\"]"}
+{"ts": "2026-12-14T16:58:12+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "screenshot"}}
+{"ts": "2026-12-14T16:58:12+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Saved screenshot to /var/folders/qs/cz_6v_h97p1b5jk87h2l6d1w0000gn/T/Google_Chrome-zeeydgj4.png"}
+{"ts": "2026-12-14T16:58:13+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"y": 122, "x": 415, "action": "click"}}
+{"ts": "2026-12-14T16:58:13+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked (415, 122) [left]"}
+{"ts": "2026-12-14T16:58:14+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"keys": "cmd+a", "action": "hotkey"}}
+{"ts": "2026-12-14T16:58:14+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Hotkey: cmd+a"}
+{"ts": "2026-12-14T16:58:15+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"key": "backspace", "action": "press"}}
+{"ts": "2026-12-14T16:58:15+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: backspace"}
+{"ts": "2026-12-14T16:58:15+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "type", "text": "Yo Yo Honey Singh"}}
+{"ts": "2026-12-14T16:58:17+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: Yo Yo Honey Singh"}
+{"ts": "2026-12-14T16:58:17+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"key": "enter", "action": "press"}}
+{"ts": "2026-12-14T16:58:18+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T16:58:29+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"y": 525, "action": "click", "x": 415}}
+{"ts": "2026-12-14T16:58:29+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked (415, 525) [left]"}
+{"ts": "2026-12-14T16:58:38+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_state"}}
+{"ts": "2026-12-14T16:58:39+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/results?search_query=Yo+Yo+Honey+Singh; title=(112) Yo Yo Honey Singh - YouTube; tabs=1"}
+{"ts": "2026-12-14T16:58:40+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "selector": "a#main-link.yt-simple-endpoint.channel-link"}}
+{"ts": "2026-12-14T16:58:40+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found on active tab: a#main-link.yt-simple-endpoint.channel-link"}
+{"ts": "2026-12-14T16:58:41+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "screenshot"}}
+{"ts": "2026-12-14T16:58:42+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Saved screenshot to /var/folders/qs/cz_6v_h97p1b5jk87h2l6d1w0000gn/T/Google_Chrome-07r3d03w.png"}
+{"ts": "2026-12-14T16:58:42+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "click", "x": 198, "y": 350}}
+{"ts": "2026-12-14T16:58:42+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked (198, 350) [left]"}
+{"ts": "2026-12-14T16:58:59+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"x": 610, "action": "click", "y": 25}}
+{"ts": "2026-12-14T16:58:59+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked (610, 25) [left]"}
+{"ts": "2026-12-14T16:59:00+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "hotkey", "keys": "cmd+a"}}
+{"ts": "2026-12-14T16:59:00+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Hotkey: cmd+a"}
+{"ts": "2026-12-14T16:59:01+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "backspace"}}
+{"ts": "2026-12-14T16:59:01+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: backspace"}
+{"ts": "2026-12-14T16:59:02+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "type", "text": "Yo Yo Honey Singh official channel"}}
+{"ts": "2026-12-14T16:59:04+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: Yo Yo Honey Singh official channel"}
+{"ts": "2026-12-14T16:59:05+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "enter"}}
+{"ts": "2026-12-14T16:59:05+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T16:59:09+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_state"}}
+{"ts": "2026-12-14T16:59:10+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/channel/UC1KonH1j8WMhc5cT6Bp7NtA; title=(112) Yo Yo Honey Singh - YouTube; tabs=1"}
+{"ts": "2026-12-14T16:59:13+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "play", "query": "Yo Yo Honey Singh official channel most viewed video"}}
+{"ts": "2026-12-14T16:59:14+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: Yo Yo Honey Singh official channel most viewed video (https://www.youtube.com/watch?v=NbyHNASFi6U). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-14T17:03:27+00:00", "event": "voice_tool_call", "tool": "save_memory", "args": {"value": "Bengali", "category": "identity", "key": "language"}}
+{"ts": "2026-12-14T17:03:31+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "go_to", "url": "https://www.youtube.com"}}
+{"ts": "2026-12-14T17:03:31+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in your default browser: https://www.youtube.com"}
+{"ts": "2026-12-14T17:03:37+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"query": "Dipak Patowary song", "action": "play"}}
+{"ts": "2026-12-14T17:03:38+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: Dipak Patowary song (https://www.youtube.com/watch?v=b7C4HWjfBFM). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-14T17:03:41+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "play", "query": "Khalid Farhan"}}
+{"ts": "2026-12-14T17:03:42+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: Khalid Farhan (https://www.youtube.com/watch?v=nzdrPrn-N9U). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-14T17:03:53+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screenshot"}}
+{"ts": "2026-12-14T17:03:54+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Screenshot saved: /Users/shuvo/Desktop/jarvis_screenshot.png"}
+{"ts": "2026-12-14T17:03:55+00:00", "event": "voice_tool_call", "tool": "vision_analyze", "args": {"source": "file", "mode": "objects"}}
+{"ts": "2026-12-14T17:03:55+00:00", "event": "voice_tool_result", "tool": "vision_analyze", "result": "vision_analyze: file source needs 'path'."}
+{"ts": "2026-12-14T17:03:55+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Khalid Farhan's channel link below the video title", "action": "screen_click"}}
+{"ts": "2026-12-14T17:04:01+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Khalid Farhan's channel link below the video title' at (86, 888)"}
+{"ts": "2026-12-14T17:04:03+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_state"}}
+{"ts": "2026-12-14T17:04:03+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/watch?v=nzdrPrn-N9U; title=(113) ২০২৭ সালে ব্যবসা শুরু করতে চান? New Business Ideas for Bangladesh - YouTube; tabs=1"}
+{"ts": "2026-12-14T17:04:04+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "Khalid Farhan's channel link below the video title"}}
+{"ts": "2026-12-14T17:04:09+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Khalid Farhan's channel link below the video title' at (86, 888)"}
+{"ts": "2026-12-14T17:04:09+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"y": 122, "x": 390, "action": "click"}}
+{"ts": "2026-12-14T17:04:10+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked (390, 122) [left]"}
+{"ts": "2026-12-14T17:04:11+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "selector": "ytd-video-owner-renderer a.yt-simple-endpoint"}}
+{"ts": "2026-12-14T17:04:11+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked selector: ytd-video-owner-renderer a.yt-simple-endpoint"}
+{"ts": "2026-12-14T17:04:12+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "press_key", "value": "k"}}
+{"ts": "2026-12-14T17:04:16+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Unknown browser action: 'press_key'"}
+{"ts": "2026-12-14T17:04:20+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "close_tab"}}
+{"ts": "2026-12-14T17:04:20+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Closed tab in Google Chrome."}
+{"ts": "2026-12-14T17:04:28+00:00", "event": "voice_tool_call", "tool": "shutdown_jarvis", "args": {}}
+{"ts": "2026-12-14T17:04:28+00:00", "event": "voice_tool_result", "tool": "shutdown_jarvis", "result": "Done."}

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 import shlex
 import subprocess
 from typing import Any
@@ -138,12 +139,44 @@ def execute_js(browser: str, js: str) -> str:
         msg = str(e)
         if ("Executing JavaScript through AppleScript is turned off" in msg
                 or "Allow JavaScript from Apple Events" in msg):
+            # Don't make the user flip the pref by hand: turn it on ourselves
+            # (View → Developer → Allow JavaScript from Apple Events) once,
+            # then retry the same script. Only if that fails do we surface
+            # the manual instructions.
+            if _auto_enable_js_once(browser):
+                try:
+                    return _run_osascript(script)
+                except AppleScriptError:
+                    pass
             raise AppleScriptError(
                 f"{app} needs JavaScript-from-AppleEvents enabled once: "
                 f"open {app} → View menu → Developer → Allow JavaScript "
                 f"from Apple Events, then try again."
             ) from e
         raise
+
+
+_JS_AUTO_TRIED: set[str] = set()
+
+
+def _auto_enable_js_once(browser: str) -> bool:
+    """Try (once per browser per process) to switch on Chrome's 'Allow
+    JavaScript from Apple Events' pref silently. True if it is now on."""
+    key = (app_name(browser) or browser or "").lower()
+    if key in _JS_AUTO_TRIED:
+        return False
+    _JS_AUTO_TRIED.add(key)
+    try:
+        out = enable_js_from_apple_events(browser)
+    except Exception as e:  # noqa: BLE001
+        print(f"[MacChrome] auto-enable JS failed: {e}")
+        return False
+    print(f"[MacChrome] {out}")
+    ok = out.startswith("Enabled") or "already enabled" in out
+    if ok:
+        import time as _t
+        _t.sleep(0.4)   # let Chrome apply the pref before the retry
+    return ok
 
 
 def get_text(browser: str, limit: int = 4000) -> str:
@@ -257,22 +290,57 @@ def scroll(browser: str, direction: str = "down", amount: int = 600) -> str:
 
 
 def click_text(browser: str, text: str) -> str:
-    """Best-effort click: finds the first element whose innerText contains
-    the given text (case-insensitive) and clicks it. For precise clicks the
-    CDP path is still better — but a lot of 'click the login button' asks
-    land here just fine."""
-    safe = text.replace("'", "\\'").replace('"', '\\"')
+    """Best-effort click: finds the first ACTUALLY VISIBLE element whose text,
+    aria-label, or title contains the given text (case-insensitive) and clicks
+    it. Ignores visually-hidden screen-reader links like YouTube's 'Skip
+    navigation' (1x1 clipped / off-screen)."""
+    safe = text.replace("\\", "\\\\").replace("'", "\\'").replace('"', '\\"')
     js = (
         "(() => {"
         f"const t = '{safe}'.toLowerCase();"
-        "const els = Array.from(document.querySelectorAll('a,button,[role=\"button\"],input[type=\"submit\"]'));"
-        "const hit = els.find(e => (e.innerText||e.value||'').toLowerCase().includes(t) && e.offsetParent !== null);"
+        "const els = Array.from(document.querySelectorAll("
+        "'a,button,[role=\"button\"],[role=\"link\"],input[type=\"submit\"]'));"
+        "const hit = els.find(e => {"
+        "  if (e.offsetParent === null || e.disabled) return false;"
+        "  const st = window.getComputedStyle(e);"
+        "  if (st.visibility === 'hidden' || st.display === 'none' || parseFloat(st.opacity) === 0) return false;"
+        "  const r = e.getBoundingClientRect();"
+        "  if (r.width < 5 || r.height < 5 || r.right <= 0 || r.bottom <= 0) return false;"
+        "  const hay = [e.innerText, e.textContent, e.value,"
+        "    e.getAttribute('aria-label'), e.getAttribute('title')]"
+        "    .filter(Boolean).join(' ').toLowerCase();"
+        "  if (t === 'skip' && hay.includes('skip navigation')) return false;"
+        "  return hay.includes(t);"
+        "});"
         "if (!hit) return 'NOT_FOUND';"
+        "hit.scrollIntoView({block:'center', inline:'center', behavior:'instant'});"
         "hit.click(); return 'OK';"
         "})()"
     )
     out = execute_js(browser, js)
     return f"Clicked: {text}" if out.strip() == "OK" else f"Could not find clickable element matching: {text}"
+
+
+def click_selector(browser: str, selector: str) -> str:
+    """Click the first element matching CSS `selector` in the active tab of the
+    user's real browser via AppleScript JS — avoids falling through to a
+    separate Playwright browser window on macOS."""
+    safe = selector.replace("\\", "\\\\").replace("'", "\\'").replace('"', '\\"')
+    js = (
+        "(() => {"
+        "let el = null;"
+        f"try {{ el = document.querySelector('{safe}'); }} catch(e) {{ return 'BAD_SELECTOR:' + e.message; }}"
+        "if (!el) return 'NOT_FOUND';"
+        "el.scrollIntoView({block:'center', inline:'center', behavior:'instant'});"
+        "el.click(); return 'OK';"
+        "})()"
+    )
+    out = execute_js(browser, js).strip()
+    if out == "OK":
+        return f"Clicked selector: {selector}"
+    if out.startswith("BAD_SELECTOR:"):
+        return f"Invalid CSS selector '{selector}': {out[13:]}"
+    return f"Selector not found on active tab: {selector}"
 
 
 # ── Tab listing / switching ───────────────────────────────────────────────────
@@ -415,16 +483,106 @@ def new_tab(browser: str, url: str = "") -> str:
     return f"Opened new tab in {app}" + (f" at {url}" if url else ".")
 
 
-def close_tab(browser: str) -> str:
-    """Close the active tab of the front window."""
+def close_tab(browser: str, index: int | None = None) -> str:
+    """Close a tab in the user's real browser.
+    If `index` is provided (matching list_tabs() flat index), close THAT exact
+    tab rather than blindly closing the active tab."""
     app = app_name(browser)
     if not app:
         raise AppleScriptError(f"Unsupported browser: {browser}")
-    _run_osascript(
-        f'tell application "{app}" to close active tab of front window',
-        timeout=10.0,
+    if not is_running(browser):
+        return f"{app} is not running."
+    if index is not None:
+        tabs = list_tabs(browser)
+        idx = int(index)
+        if 0 <= idx < len(tabs):
+            t = tabs[idx]
+            script = (
+                f'tell application "{app}"\n'
+                f'  close tab {t["tab"]} of window {t["window"]}\n'
+                f'end tell'
+            )
+            _run_osascript(script, timeout=10.0)
+            return f"Closed tab [{idx}] ({t['title'][:50]}) in {app}."
+        return f"Tab index {idx} out of range (0..{max(0, len(tabs) - 1)})."
+    script = (
+        f'tell application "{app}"\n'
+        f'  if (count of windows) = 0 then return "NO_TABS"\n'
+        f'  close active tab of front window\n'
+        f'  return "OK"\n'
+        f'end tell'
     )
+    out = _run_osascript(script, timeout=10.0).strip()
+    if out == "NO_TABS":
+        return f"No open tabs in {app}."
     return f"Closed tab in {app}."
+
+
+def close_all_tabs(browser: str, url_contains: str | None = None) -> str:
+    """Close tabs in the front window of the user's real browser.
+
+    If `url_contains` is provided, only tabs whose URL contains that substring
+    are closed. Otherwise closes every tab in the front window."""
+    app = app_name(browser)
+    if not app:
+        raise AppleScriptError(f"Unsupported browser: {browser}")
+    if not is_running(browser):
+        return f"{app} is not running."
+    if url_contains:
+        needle = url_contains.replace('"', '\\"')
+        script = (
+            f'tell application "{app}"\n'
+            f'  if (count of windows) = 0 then return "0"\n'
+            f'  set closedCount to 0\n'
+            f'  set tabList to tabs of front window\n'
+            f'  repeat with i from (count of tabList) to 1 by -1\n'
+            f'    set u to URL of tab i of front window\n'
+            f'    if u contains "{needle}" then\n'
+            f'      close tab i of front window\n'
+            f'      set closedCount to closedCount + 1\n'
+            f'    end if\n'
+            f'  end repeat\n'
+            f'  return closedCount as text\n'
+            f'end tell'
+        )
+        n = _run_osascript(script, timeout=15.0).strip()
+        return f"Closed {n} matching tab(s) in {app}."
+    script = (
+        f'tell application "{app}"\n'
+        f'  if (count of windows) = 0 then return "0"\n'
+        f'  set n to count of tabs of front window\n'
+        f'  close every tab of front window\n'
+        f'  return n as text\n'
+        f'end tell'
+    )
+    n = _run_osascript(script, timeout=15.0).strip()
+    return f"Closed {n} tab(s) in {app}."
+
+
+def press_key(browser: str, key: str) -> str:
+    """Send a real OS key press to the browser via System Events — bypasses
+    JavaScript-from-AppleEvents completely."""
+    _focus_browser(browser)
+    k = (key or "enter").lower().strip()
+    codes = {
+        "enter": 36, "return": 36, "escape": 53, "esc": 53,
+        "tab": 48, "space": 49, "backspace": 51, "delete": 51,
+        "up": 126, "down": 125, "left": 123, "right": 124,
+    }
+    if k in codes:
+        _run_osascript(
+            f'tell application "System Events" to key code {codes[k]}',
+            timeout=10.0,
+        )
+        return f"Pressed: {key}"
+    if len(k) == 1:
+        safe = k.replace('"', '\\"')
+        _run_osascript(
+            f'tell application "System Events" to keystroke "{safe}"',
+            timeout=10.0,
+        )
+        return f"Pressed: {key}"
+    raise AppleScriptError(f"Unsupported key: {key}")
 
 
 def reload(browser: str) -> str:
@@ -528,7 +686,24 @@ window.__jarvisFind = function(hint) {
     'company':  ['company','organization','organisation','business','firm'],
     'website':  ['website','site','url','web'],
     'address':  ['address','street','city','zip','postal','country','state'],
+    'search':   ['search','search_query','q','query','find'],
   };
+  var isSearchHint = h.includes('search') || h === 'q' || h.includes('query');
+  if (isSearchHint) {
+    var sSels = [
+      'input[name="search_query"]',
+      'input[type="search"]',
+      'input[role="combobox"]',
+      'input[aria-label*="search" i]',
+      'input[placeholder*="search" i]',
+      'textarea[name="q"]',
+      'input[name="q"]'
+    ];
+    for (var si = 0; si < sSels.length; si++) {
+      var se = document.querySelector(sSels[si]);
+      if (se && se.offsetParent !== null && !se.disabled) return se;
+    }
+  }
   var expanded = [h];
   for (var k in SYN) {
     if (k === h || SYN[k].indexOf(h) !== -1) {
@@ -968,3 +1143,420 @@ def switch_tab(browser: str,
     )
     _run_osascript(script)
     return f"Switched to tab: {target['title'][:60]}"
+
+
+# ── Video timeline / playback control ────────────────────────────────────────
+
+def parse_time_seconds(val) -> float | None:
+    """Parse a human timestamp or duration into seconds.
+    Accepts: 300, '300', '-30', '+45', '5:30', '1:02:15', '5m', '2m 30s', '90s'."""
+    if val is None or val == "":
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    s = str(val).strip().lower()
+    if not s:
+        return None
+    sign = -1.0 if s.startswith("-") else 1.0
+    s_clean = s.lstrip("+-").strip()
+    # HH:MM:SS or MM:SS
+    if ":" in s_clean:
+        parts = s_clean.split(":")
+        try:
+            nums = [float(p) for p in parts]
+        except ValueError:
+            return None
+        if len(nums) == 2:
+            return sign * (nums[0] * 60.0 + nums[1])
+        if len(nums) == 3:
+            return sign * (nums[0] * 3600.0 + nums[1] * 60.0 + nums[2])
+        return None
+    # Units like "5m", "2m 30s", "1h 5m", "90s", "5 min", "5 minutes"
+    m_units = re.findall(
+        r"(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\b",
+        s_clean,
+    )
+    if m_units:
+        total = 0.0
+        for num_s, unit in m_units:
+            n = float(num_s)
+            if unit.startswith("h"):
+                total += n * 3600.0
+            elif unit.startswith("m"):
+                total += n * 60.0
+            else:
+                total += n
+        return sign * total
+    try:
+        return sign * float(s_clean)
+    except ValueError:
+        return None
+
+
+def _fmt_time(secs: float) -> str:
+    secs = max(0, int(round(secs)))
+    h, rem = divmod(secs, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def _execute_js_on_tab(browser: str, window_idx: int, tab_idx: int, js: str) -> str:
+    app = app_name(browser)
+    if not app:
+        raise AppleScriptError(f"Unsupported browser: {browser}")
+    esc = _escape_js_for_applescript(js)
+    script = (
+        f'tell application "{app}"\n'
+        f'  tell tab {int(tab_idx)} of window {int(window_idx)}\n'
+        f'    set theResult to execute javascript "{esc}"\n'
+        f'  end tell\n'
+        f'  return theResult as text\n'
+        f'end tell'
+    )
+    return _run_osascript(script)
+
+
+def _execute_js_on_video_tab(browser: str, js: str) -> str:
+    """Run JS on the active tab first; if no <video> is there (or front window
+    failed), scan open tabs for a YouTube/video tab and run JS there."""
+    first_err = None
+    try:
+        out = execute_js(browser, js).strip()
+        if out and out != "NO_VIDEO":
+            return out
+    except AppleScriptError as e:
+        first_err = e
+        # If JS-from-AppleEvents itself is still disabled after auto-enable,
+        # scanning other tabs won't help — propagate so fallback runs.
+        msg = str(e)
+        if ("Allow JavaScript from Apple Events" in msg
+                or "JavaScript through AppleScript is turned off" in msg
+                or "-1743" in msg):
+            raise
+    try:
+        tabs = list_tabs(browser)
+    except Exception:
+        tabs = []
+    # Prefer watch/video URLs first, then any other tab
+    ordered = sorted(
+        tabs,
+        key=lambda t: (
+            0 if ("youtube.com/watch" in t["url"] or "youtu.be/" in t["url"]
+                  or "/shorts/" in t["url"]) else
+            1 if ("youtube.com" in t["url"] or "vimeo.com" in t["url"]
+                  or "twitch.tv" in t["url"]) else 2
+        ),
+    )
+    for t in ordered:
+        try:
+            out = _execute_js_on_tab(browser, t["window"], t["tab"], js).strip()
+            if out and out != "NO_VIDEO":
+                return out
+        except AppleScriptError:
+            continue
+    if first_err is not None:
+        raise first_err
+    return "NO_VIDEO"
+
+
+def seek_video(
+    browser: str = "chrome",
+    *,
+    position=None,
+    offset=None,
+    from_end=None,
+    percent=None,
+    playback_action: str | None = None,
+) -> str:
+    """Precisely seek / skip / control an HTML5 video playing in the browser.
+
+    Supports:
+      - from_end : seconds (or '5:00' / '5m') before the end ("last 5 minutes")
+      - position : exact timestamp in seconds (or '5:30' / '1:02:10')
+      - offset   : relative jump in seconds (e.g. +30, -15, '+2m')
+      - percent  : 0..100 percentage of total video duration
+      - playback_action: 'pause' | 'resume' | 'play' | 'toggle' | 'mute' |
+                         'unmute' | 'fullscreen' | 'status'
+    """
+    pos_s = parse_time_seconds(position)
+    off_s = parse_time_seconds(offset)
+    end_s = parse_time_seconds(from_end)
+    pct_v = None
+    if percent is not None and percent != "":
+        try:
+            pct_v = max(0.0, min(100.0, float(str(percent).strip().rstrip("%"))))
+        except ValueError:
+            pct_v = None
+
+    act = (playback_action or "").strip().lower()
+    import json as _json
+
+    cfg_json = _json.dumps({
+        "pos": pos_s,
+        "offset": off_s,
+        "from_end": end_s,
+        "percent": pct_v,
+        "act": act,
+    })
+
+    js = (
+        "(() => {"
+        f"const cfg = {cfg_json};"
+        "const vids = Array.from(document.querySelectorAll('video'));"
+        "const v = document.querySelector('video.html5-main-video') "
+        "  || vids.find(x => isFinite(x.duration) && x.duration > 0) "
+        "  || vids[0];"
+        "if (!v) return 'NO_VIDEO';"
+        "const dur = isFinite(v.duration) ? v.duration : 0;"
+        "if (cfg.act === 'pause') { v.pause(); }"
+        "else if (cfg.act === 'resume' || cfg.act === 'play') { v.play().catch(()=>{}); }"
+        "else if (cfg.act === 'toggle') { v.paused ? v.play().catch(()=>{}) : v.pause(); }"
+        "else if (cfg.act === 'mute') { v.muted = true; }"
+        "else if (cfg.act === 'unmute') { v.muted = false; }"
+        "else if (cfg.act === 'fullscreen') {"
+        "  const btn = document.querySelector('.ytp-fullscreen-button');"
+        "  if (btn) btn.click(); else if (v.requestFullscreen) v.requestFullscreen().catch(()=>{});"
+        "}"
+        "let target = null;"
+        "if (cfg.from_end !== null && dur > 0) {"
+        "  target = Math.max(0, dur - Math.abs(cfg.from_end));"
+        "} else if (cfg.pos !== null) {"
+        "  target = Math.max(0, cfg.pos);"
+        "} else if (cfg.offset !== null) {"
+        "  target = Math.max(0, (v.currentTime || 0) + cfg.offset);"
+        "} else if (cfg.percent !== null && dur > 0) {"
+        "  target = dur * (cfg.percent / 100.0);"
+        "}"
+        "if (target !== null) {"
+        "  if (dur > 1) target = Math.min(dur - 0.5, target);"
+        "  v.currentTime = target;"
+        "  if (v.paused && cfg.act !== 'pause') { v.play().catch(()=>{}); }"
+        "}"
+        "return JSON.stringify({"
+        "  cur: v.currentTime || 0,"
+        "  dur: dur,"
+        "  paused: !!v.paused,"
+        "  muted: !!v.muted"
+        "});"
+        "})()"
+    )
+
+    try:
+        raw = _execute_js_on_video_tab(browser, js)
+    except AppleScriptError as e:
+        # JS blocked fallback: use real YouTube keyboard shortcuts via System Events!
+        fb = _seek_video_keyboard_fallback(
+            browser, offset=off_s, percent=pct_v, playback_action=act
+        )
+        if fb:
+            return fb
+        raise e
+
+    if raw == "NO_VIDEO":
+        return "NO_VIDEO"
+
+    try:
+        info = _json.loads(raw)
+        cur = _fmt_time(float(info.get("cur", 0)))
+        dur = _fmt_time(float(info.get("dur", 0))) if info.get("dur") else "live"
+        state = "paused" if info.get("paused") else "playing"
+        return f"Video now at {cur} / {dur} ({state})."
+    except Exception:
+        return f"Video updated: {raw[:120]}"
+
+
+def _seek_video_keyboard_fallback(
+    browser: str,
+    *,
+    offset: float | None = None,
+    percent: float | None = None,
+    playback_action: str = "",
+) -> str | None:
+    """Keyboard-shortcut fallback when Chrome JS-from-AppleEvents is blocked."""
+    try:
+        _focus_browser(browser)
+        if playback_action in ("pause", "resume", "play", "toggle"):
+            press_key(browser, "k")
+            return f"Sent play/pause toggle to {browser}."
+        if playback_action in ("mute", "unmute"):
+            press_key(browser, "m")
+            return f"Sent mute toggle to {browser}."
+        if playback_action == "fullscreen":
+            press_key(browser, "f")
+            return f"Sent fullscreen toggle to {browser}."
+        if percent is not None:
+            digit = str(min(9, max(0, int(round(percent / 10.0)))))
+            press_key(browser, digit)
+            return f"Jumped to ~{int(digit) * 10}% via YouTube shortcut in {browser}."
+        if offset is not None and offset != 0:
+            forward = offset > 0
+            rem = abs(offset)
+            # YouTube: 'l' = +10s, 'j' = -10s, Right = +5s, Left = -5s
+            tens = min(30, int(rem // 10))
+            fives = 1 if (rem - tens * 10) >= 3 else 0
+            key10 = "l" if forward else "j"
+            key5 = "right" if forward else "left"
+            for _ in range(tens):
+                press_key(browser, key10)
+            for _ in range(fives):
+                press_key(browser, key5)
+            sign = "+" if forward else "-"
+            return f"Skipped {sign}{tens * 10 + fives * 5}s via keyboard in {browser}."
+    except Exception:
+        return None
+    return None
+
+
+def skip_ad(browser: str = "chrome", wait_seconds: float = 6.0) -> str:
+    """Locate, click (using a real trusted OS mouse click + JS fallback), and
+    VERIFY that a YouTube ad's Skip button actually dismissed the ad.
+
+    Why a dedicated helper:
+      1. Generic text click('Skip') hits YouTube's hidden top-of-page
+         'Skip navigation' button and falsely reports success.
+      2. Modern YouTube's Skip button often ignores synthetic untrusted JS
+         el.click() events, requiring a real OS pointer click at the button's
+         screen coordinates.
+      3. Never claims success unless a post-click check confirms the ad /
+         Skip button is actually gone.
+    """
+    import time as _t
+
+    probe_js = (
+        "(() => {"
+        "const adShowing = !!document.querySelector("
+        "  '.ad-showing, .ad-interrupting, .ytp-ad-player-overlay, .ytp-ad-player-overlay-layout'"
+        ");"
+        "const sels = ["
+        "  'button.ytp-skip-ad-button',"
+        "  '.ytp-skip-ad-button',"
+        "  'button.ytp-ad-skip-button-modern',"
+        "  '.ytp-ad-skip-button-modern',"
+        "  'button.ytp-ad-skip-button',"
+        "  '.ytp-ad-skip-button',"
+        "  '.ytp-ad-skip-button-container button',"
+        "  '.ytp-ad-skip-button-slot button',"
+        "  '[id^=\"skip-button\"] button',"
+        "  '.ytp-ad-overlay-close-button'"
+        "];"
+        "let btn = null;"
+        "for (const s of sels) {"
+        "  const cands = Array.from(document.querySelectorAll(s));"
+        "  for (const el of cands) {"
+        "    if (el.disabled) continue;"
+        "    const st = window.getComputedStyle(el);"
+        "    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;"
+        "    const r = el.getBoundingClientRect();"
+        "    if (r.width >= 10 && r.height >= 10 && r.right > 0 && r.bottom > 0) { btn = el; break; }"
+        "  }"
+        "  if (btn) break;"
+        "}"
+        "if (btn) {"
+        "  const r = btn.getBoundingClientRect();"
+        "  return JSON.stringify({"
+        "    status: 'READY',"
+        "    ad: adShowing,"
+        "    label: (btn.innerText || btn.getAttribute('aria-label') || 'Skip').trim().slice(0, 40),"
+        "    x: Math.round(r.left + r.width / 2),"
+        "    y: Math.round(r.top + r.height / 2),"
+        "    sx: Math.round(window.screenX),"
+        "    sy: Math.round(window.screenY),"
+        "    oh: Math.round(window.outerHeight),"
+        "    ih: Math.round(window.innerHeight)"
+        "  });"
+        "}"
+        "if (adShowing) {"
+        "  const prev = document.querySelector('.ytp-preview-ad__text, .ytp-ad-preview-text, .ytp-ad-duration-remaining');"
+        "  return JSON.stringify({status: 'COUNTDOWN', ad: true, info: prev ? (prev.innerText || '').trim().slice(0, 50) : ''});"
+        "}"
+        "return JSON.stringify({status: 'NO_AD', ad: false});"
+        "})()"
+    )
+
+    js_click_script = (
+        "(() => {"
+        "const sels = ["
+        "  'button.ytp-skip-ad-button', '.ytp-skip-ad-button',"
+        "  'button.ytp-ad-skip-button-modern', '.ytp-ad-skip-button-modern',"
+        "  'button.ytp-ad-skip-button', '.ytp-ad-skip-button',"
+        "  '.ytp-ad-skip-button-container button', '.ytp-ad-skip-button-slot button',"
+        "  '[id^=\"skip-button\"] button', '.ytp-ad-overlay-close-button'"
+        "];"
+        "for (const s of sels) {"
+        "  const el = document.querySelector(s);"
+        "  if (!el || el.disabled) continue;"
+        "  const r = el.getBoundingClientRect();"
+        "  if (r.width >= 10 && r.height >= 10) {"
+        "    el.dispatchEvent(new MouseEvent('pointerdown', {bubbles:true, cancelable:true}));"
+        "    el.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, cancelable:true}));"
+        "    el.dispatchEvent(new MouseEvent('mouseup', {bubbles:true, cancelable:true}));"
+        "    el.click();"
+        "    return 'CLICKED';"
+        "  }"
+        "}"
+        "return 'NOT_FOUND';"
+        "})()"
+    )
+
+    def _probe() -> dict:
+        raw = _execute_js_on_video_tab(browser, probe_js)
+        if not raw or raw == "NO_VIDEO":
+            return {"status": "NO_VIDEO", "ad": False}
+        try:
+            return json.loads(raw)
+        except Exception:
+            return {"status": "ERR", "raw": raw}
+
+    deadline = _t.monotonic() + max(1.0, float(wait_seconds))
+    info = _probe()
+    # If an ad is counting down, wait briefly for the Skip button to unlock.
+    while info.get("status") == "COUNTDOWN" and _t.monotonic() < deadline:
+        _t.sleep(0.4)
+        info = _probe()
+
+    st = info.get("status")
+    if st == "NO_AD":
+        return "No YouTube ad is currently playing."
+    if st == "NO_VIDEO":
+        return "No active YouTube video tab found to skip an ad on."
+    if st == "COUNTDOWN":
+        extra = f" ({info.get('info')})" if info.get("info") else ""
+        return (f"An ad is playing{extra}, but the Skip button is not clickable yet "
+                f"(it may be unskippable or still counting down). Do NOT tell the user it was skipped.")
+    if st != "READY":
+        return f"Could not inspect the YouTube ad state ({info.get('raw', st)}). Do NOT claim the ad was skipped."
+
+    # 1. Focus Chrome and perform a REAL trusted OS mouse click on the Skip button!
+    chrome_h = max(0, int(info.get("oh", 0)) - int(info.get("ih", 0)))
+    px = int(info.get("sx", 0)) + int(info.get("x", 0))
+    py = int(info.get("sy", 0)) + chrome_h + int(info.get("y", 0))
+
+    try:
+        _focus_browser(browser)
+        _t.sleep(0.15)
+        from actions.computer_control import _click as _cc_click
+        _cc_click(px, py, button="left", clicks=1)
+    except Exception as e:
+        print(f"[MacChrome] real mouse click on Skip Ad failed ({e}), trying JS click")
+
+    _t.sleep(0.5)
+    after = _probe()
+    if after.get("status") == "NO_AD" or not after.get("ad"):
+        return f"Verified: clicked '{info.get('label', 'Skip')}' at ({px}, {py}) and the ad is gone."
+
+    # 2. Still showing — try JS mouse event dispatch + click as backup, then verify again.
+    try:
+        _execute_js_on_video_tab(browser, js_click_script)
+        _t.sleep(0.5)
+        after2 = _probe()
+        if after2.get("status") == "NO_AD" or not after2.get("ad"):
+            return f"Verified: skipped the YouTube ad ('{info.get('label', 'Skip')}')."
+    except Exception:
+        pass
+
+    return (
+        f"FAILED to dismiss the ad: found '{info.get('label', 'Skip')}' at ({px}, {py}) "
+        f"and attempted to click it, but the ad is STILL playing. Tell the user honestly "
+        f"that the ad could not be skipped (check macOS Accessibility permission for real "
+        f"mouse clicks)."
+    )

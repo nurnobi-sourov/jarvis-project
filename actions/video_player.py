@@ -195,6 +195,50 @@ def video_player(parameters: dict = None, response=None, player=None,
         player.set_video_muted(muted)
         return "Muted the video." if muted else "Turned the video's sound on."
 
+    # ---- pause / resume ---------------------------------------------------
+    if action in ("pause", "resume", "toggle"):
+        if player.video_is_playing() and hasattr(player, "set_video_paused"):
+            player.set_video_paused(action)
+            return f"Video {action}d."
+        try:
+            from actions import _mac_chrome as _mc
+            if _mc.available() and _mc.is_running("chrome"):
+                return _mc.seek_video("chrome", playback_action=action)
+        except Exception:
+            pass
+        return "Nothing is playing."
+
+    # ---- seek / skip ------------------------------------------------------
+    if action in ("seek", "skip", "jump"):
+        from actions import _mac_chrome as _mc
+        from_end = _mc.parse_time_seconds(params.get("from_end"))
+        pos      = _mc.parse_time_seconds(params.get("position") or params.get("timestamp"))
+        offset   = _mc.parse_time_seconds(params.get("offset") or params.get("seconds"))
+        percent  = params.get("percent")
+        if player.video_is_playing() and hasattr(player, "seek_video"):
+            if from_end is not None:
+                player.seek_video("from_end", abs(from_end))
+                return f"Jumped to last {int(abs(from_end))}s of the HUD video."
+            if pos is not None:
+                player.seek_video("pos", pos)
+                return f"Seeked HUD video to {int(pos)}s."
+            if offset is not None:
+                player.seek_video("offset", offset)
+                return f"Skipped HUD video by {int(offset):+d}s."
+            if percent is not None:
+                player.seek_video("percent", float(str(percent).rstrip("%")))
+                return f"Jumped HUD video to {percent}%."
+            return "Specify from_end, position, offset, or percent to seek."
+        # Not playing in HUD — try the browser tab instead.
+        if _mc.available():
+            for b in ("chrome", "brave", "edge"):
+                if _mc.is_running(b):
+                    return _mc.seek_video(
+                        b, position=pos, offset=offset,
+                        from_end=from_end, percent=percent,
+                    )
+        return "No video is currently playing."
+
     # ---- play -------------------------------------------------------------
     if not source:
         return "What should I play?"
@@ -275,9 +319,7 @@ def _say(player, instruction: str) -> None:
 TOOL = {
     "name": "video_player",
     "description": (
-        "If user wants to open a video on YouTube, he will tell you that specifically"
-        "If user wants to play a video, then he wants to call this feature"
-        "Plays a VIDEO on the assistant's own display, where the avatar "
+        "Plays a VIDEO on the assistant's own display (the HUD), where the avatar "
         "normally is — and stops it, mutes it or unmutes it. Use whenever the "
         "user wants to WATCH something on screen: 'play the new Dune trailer', "
         "'şu videoyu oynat', 'play C:/clips/holiday.mp4', 'put that YouTube "
@@ -289,18 +331,20 @@ TOOL = {
         "This returns the moment it is asked, before the picture appears: when "
         "it answers 'status=opening', say in one short sentence that you are "
         "putting it on the display, and do not wait or call it again. "
-        "Do NOT use 'youtube_video' for this: that optional plugin opens videos "
-        "in the web browser and summarises transcripts, it never plays anything "
-        "on the assistant's display."
+        "If the user mentions YouTube, Chrome or the browser ('YouTube-e giye "
+        "play koro', 'open it on YouTube', 'play it in Chrome'), do NOT use "
+        "this tool — call youtube_video(action='play') instead, which opens "
+        "and plays the video in the browser. Use this tool only for playing "
+        "on the assistant's own display or for local video files."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": ("'play' (default), 'stop' to close it, 'unmute' "
-                                "to turn the sound on, 'mute' to silence it."),
-                "enum": ["play", "stop", "mute", "unmute"],
+                "description": ("'play' (default), 'stop', 'mute', 'unmute', "
+                                "'pause', 'resume', 'seek' (jump/skip timeline)."),
+                "enum": ["play", "stop", "mute", "unmute", "pause", "resume", "seek"],
             },
             "source": {
                 "type": "STRING",
@@ -309,6 +353,22 @@ TOOL = {
                     "a YouTube link, or what to search YouTube for. Pass what "
                     "the user actually named, in their own words."
                 ),
+            },
+            "from_end": {
+                "type": "STRING",
+                "description": "For seek: seconds or duration before end (e.g. '300' or '5:00' for last 5 minutes).",
+            },
+            "position": {
+                "type": "STRING",
+                "description": "For seek: exact timestamp (e.g. '5:30', '1:02:00', or seconds).",
+            },
+            "offset": {
+                "type": "STRING",
+                "description": "For seek: relative skip in seconds (e.g. '+30', '-15', '+2m').",
+            },
+            "percent": {
+                "type": "NUMBER",
+                "description": "For seek: percentage 0-100 of total duration.",
             },
         },
         "required": ["action"],
