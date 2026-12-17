@@ -12,7 +12,7 @@ import subprocess
 import sys
 from typing import Callable
 
-# ── Package lists ─────────────────────────────────────────────────────────
+# ── Package lists.    ─────────────────────────────────────────────────────────
 # Each entry: (import_name, pip_package_name)
 
 _CORE: list[tuple[str, str]] = [
