@@ -374,3 +374,199 @@
 {"ts": "2026-12-14T17:04:20+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Closed tab in Google Chrome."}
 {"ts": "2026-12-14T17:04:28+00:00", "event": "voice_tool_call", "tool": "shutdown_jarvis", "args": {}}
 {"ts": "2026-12-14T17:04:28+00:00", "event": "voice_tool_result", "tool": "shutdown_jarvis", "result": "Done."}
+{"ts": "2026-12-14T17:11:26+00:00", "event": "voice_tool_call", "tool": "grounded", "args": {"city": "Dhaka", "action": "weather"}}
+{"ts": "2026-12-14T17:11:28+00:00", "event": "voice_tool_result", "tool": "grounded", "result": "Weather:\n  [verified 0.85] Dhaka: mainly clear · 18.6°C · humidity 91% · wind 6 km/h\n  sources: open-meteo-forecast"}
+{"ts": "2026-12-14T17:11:45+00:00", "event": "voice_tool_call", "tool": "save_memory", "args": {"category": "identity", "key": "language", "value": "Bengali"}}
+{"ts": "2026-12-14T17:11:57+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"query": "YouTube", "action": "play", "browser": "chrome"}}
+{"ts": "2026-12-14T17:12:00+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: YouTube (https://www.youtube.com/watch?v=yCduEiu-sVU). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-14T17:12:00+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"query": "Khalid Farhan", "browser": "chrome", "action": "play"}}
+{"ts": "2026-12-14T17:12:04+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: Khalid Farhan (https://www.youtube.com/watch?v=nzdrPrn-N9U). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-14T17:12:15+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "search", "query": "Khalid Farhan YouTube profile"}}
+{"ts": "2026-12-14T17:12:16+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.google.com/search?q=Khalid+Farhan+YouTube+profile in Google Chrome."}
+{"ts": "2026-12-14T17:12:16+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_state"}}
+{"ts": "2026-12-14T17:12:16+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.google.com/search?q=Khalid+Farhan+YouTube+profile; title=Khalid Farhan YouTube profile - Google Search; tabs=1"}
+{"ts": "2026-12-14T17:12:32+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "go_to", "url": "https://www.youtube.com"}}
+{"ts": "2026-12-14T17:12:32+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com in Google Chrome."}
+{"ts": "2026-12-14T17:12:32+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "wait_for", "kind": "page_contains", "text": "ytd-searchbox"}}
+{"ts": "2026-12-14T17:12:33+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Browser action 'wait_for' is not supported via AppleScript on your running chrome (and I will not open a separate ghost browser window). Use a supported verb (go_to, search, click, type, press, scroll, seek_video, skip_ad, close_tab, switch_tab) or computer_control."}
+{"ts": "2026-12-14T17:12:33+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Khalid Farhan", "action": "type", "selector": "input#search"}}
+{"ts": "2026-12-14T17:12:33+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find a field for: input#search"}
+{"ts": "2026-12-14T17:12:33+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "press", "key": "Enter"}}
+{"ts": "2026-12-14T17:12:34+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T17:12:35+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_state"}}
+{"ts": "2026-12-14T17:12:35+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/; title=YouTube; tabs=1"}
+{"ts": "2026-12-14T17:12:36+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "type", "text": "Khalid Farhan"}}
+{"ts": "2026-12-14T17:12:37+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: Khalid Farhan"}
+{"ts": "2026-12-14T17:12:38+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"key": "enter", "action": "key"}}
+{"ts": "2026-12-14T17:12:38+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Unknown action: 'key'"}
+{"ts": "2026-12-14T17:12:38+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "enter"}}
+{"ts": "2026-12-14T17:12:38+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T17:12:39+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "screenshot"}}
+{"ts": "2026-12-14T17:12:40+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Saved screenshot to /var/folders/qs/cz_6v_h97p1b5jk87h2l6d1w0000gn/T/Google_Chrome-plbd27oq.png"}
+{"ts": "2026-12-14T17:12:55+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "paste"}}
+{"ts": "2026-12-14T17:12:56+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pasted: "}
+{"ts": "2026-12-14T17:12:56+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "enter"}}
+{"ts": "2026-12-14T17:12:56+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T17:13:42+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "input#search", "text": "Khalid Farhan", "action": "type"}}
+{"ts": "2026-12-14T17:13:42+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Typed into chrome."}
+{"ts": "2026-12-14T17:13:42+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "press", "key": "Enter"}}
+{"ts": "2026-12-14T17:13:43+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T17:13:45+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "selector": "a#video-title"}}
+{"ts": "2026-12-14T17:13:45+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked selector: a#video-title"}
+{"ts": "2026-12-14T17:13:57+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "selector": "ytd-channel-name#channel-title a"}}
+{"ts": "2026-12-14T17:13:57+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found on active tab: ytd-channel-name#channel-title a"}
+{"ts": "2026-12-14T17:13:58+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "selector": "div#avatar.style-scope.ytd-c4-tabbed-header-renderer"}}
+{"ts": "2026-12-14T17:13:58+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found on active tab: div#avatar.style-scope.ytd-c4-tabbed-header-renderer"}
+{"ts": "2026-12-14T17:13:59+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "selector": "yt-img-shadow.style-scope.ytd-channel-avatar-renderer"}}
+{"ts": "2026-12-14T17:13:59+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found on active tab: yt-img-shadow.style-scope.ytd-channel-avatar-renderer"}
+{"ts": "2026-12-14T17:14:00+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "ytd-video-renderer ytd-channel-name a", "action": "click"}}
+{"ts": "2026-12-14T17:14:00+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked selector: ytd-video-renderer ytd-channel-name a"}
+{"ts": "2026-12-14T17:14:14+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_url"}}
+{"ts": "2026-12-14T17:14:14+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "https://www.youtube.com/@iamkhalidfarhan"}
+{"ts": "2026-12-14T17:14:14+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_text"}}
+{"ts": "2026-12-14T17:14:14+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "BD\nSkip navigation\nCreate\n9+\nHome\nShorts\nSubscriptions\nKhalid Farhan\nAli Hossain\nAjaira Public Official\nLearn with Sumit - LWS - Bangladesh\nNazar\nRussel A Kawser\nArshil Haque\nShow more\nYou\nHistory\nPlaylists\nWatch later\nLiked videos\nYour videos\nDownloads\nMore from YouTube\nTry Premium for $0\nYouTube Music\nYouTube Kids\nYouTube Labs\nExplore\nMusic\nGaming\nPlayables\nShow more\nReport history\nAboutPressCopyrightContact usCreatorsAdvertiseDevelopers\nTermsPrivacyPolicy & SafetyHow YouTube worksTest new features\n© 2026 Google LLC\nKhalid Farhan\n@iamkhalidfarhan\n1.98M\n654\nGeeking out content and digital mar"}
+{"ts": "2026-12-14T17:14:44+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "ytd-grid-video-renderer:nth-child(1) a#video-title", "action": "click"}}
+{"ts": "2026-12-14T17:14:44+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked selector: ytd-grid-video-renderer:nth-child(1) a#video-title"}
+{"ts": "2026-12-14T17:21:12+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "YouTube"}}
+{"ts": "2026-12-14T17:21:16+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened YouTube."}
+{"ts": "2026-12-14T17:21:19+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "go_to", "url": "https://www.youtube.com"}}
+{"ts": "2026-12-14T17:21:19+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in your default browser: https://www.youtube.com"}
+{"ts": "2026-12-14T17:21:44+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"query": "Khalid Farhan", "browser": "chrome", "action": "play"}}
+{"ts": "2026-12-14T17:21:46+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: Khalid Farhan (https://www.youtube.com/watch?v=nzdrPrn-N9U). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-14T17:22:13+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "skip_ad"}}
+{"ts": "2026-12-14T17:22:14+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "No YouTube ad is currently playing."}
+{"ts": "2026-12-14T17:23:01+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.google.com/search?q=youtube+most+popular+khalid+farhan&tbm=vid", "action": "go_to"}}
+{"ts": "2026-12-14T17:23:02+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.google.com/search?q=youtube+most+popular+khalid+farhan&tbm=vid in Google Chrome."}
+{"ts": "2026-12-14T17:23:08+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "h3", "action": "click"}}
+{"ts": "2026-12-14T17:23:08+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Browser action 'click' is not supported via AppleScript on your running chrome (and I will not open a separate ghost browser window). Use a supported verb (go_to, search, click, type, press, scroll, seek_video, skip_ad, close_tab, switch_tab) or computer_control."}
+{"ts": "2026-12-14T17:23:09+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "First video thumbnail"}}
+{"ts": "2026-12-14T17:33:04+00:00", "event": "voice_tool_call", "tool": "save_memory", "args": {"category": "identity", "key": "language", "value": "Bengali"}}
+{"ts": "2026-12-14T17:33:15+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "browser": "chrome", "action": "new_tab"}}
+{"ts": "2026-12-14T17:33:15+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.youtube.com"}
+{"ts": "2026-12-14T17:33:27+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"engine": "youtube", "query": "Yo Yo Honey Singh latest song", "action": "search"}}
+{"ts": "2026-12-14T17:33:27+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com/results?search_query=Yo+Yo+Honey+Singh+latest+song in Google Chrome."}
+{"ts": "2026-12-14T17:33:53+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"engine": "youtube", "query": "Yo Yo Honey Singh", "action": "search"}}
+{"ts": "2026-12-14T17:33:54+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com/results?search_query=Yo+Yo+Honey+Singh in Google Chrome."}
+{"ts": "2026-12-14T17:34:02+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_text"}}
+{"ts": "2026-12-14T17:34:03+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "BD\nSkip navigation\nCreate\n9+\nHome\nShorts\nSubscriptions\nKhalid Farhan\nAli Hossain\nAjaira Public Official\nLearn with Sumit - LWS - Bangladesh\nNazar\nRussel A Kawser\nArshil Haque\nShow more\nYou\nHistory\nPlaylists\nWatch later\nLiked videos\nYour videos\nDownloads\nMore from YouTube\nTry Premium for $0\nYouTube Music\nYouTube Kids\nYouTube Labs\nExplore\nMusic\nGaming\nPlayables\nShow more\nReport history\nAboutPressCopyrightContact usCreatorsAdvertiseDevelopers\nTermsPrivacyPolicy & SafetyHow YouTube worksTest new features\n© 2026 Google LLC\nAll\nShorts\nUnwatched\nWatched\nVideos\nRecently uploaded\nLive\nFilters\nগান, ইনস্"}
+{"ts": "2026-12-14T17:34:17+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "View Channel", "action": "click"}}
+{"ts": "2026-12-14T17:34:18+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: View Channel"}
+{"ts": "2026-12-14T17:34:29+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_text"}}
+{"ts": "2026-12-14T17:34:29+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "BD\nSkip navigation\nCreate\n9+\nHome\nShorts\nSubscriptions\nKhalid Farhan\nAli Hossain\nAjaira Public Official\nLearn with Sumit - LWS - Bangladesh\nNazar\nRussel A Kawser\nArshil Haque\nShow more\nYou\nHistory\nPlaylists\nWatch later\nLiked videos\nYour videos\nDownloads\nMore from YouTube\nTry Premium for $0\nYouTube Music\nYouTube Kids\nYouTube Labs\nExplore\nMusic\nGaming\nPlayables\nShow more\nReport history\nAboutPressCopyrightContact usCreatorsAdvertiseDevelopers\nTermsPrivacyPolicy & SafetyHow YouTube worksTest new features\n© 2026 Google LLC\nYo Yo Honey Singh\n@YoYoHoneySingh\n9.33M\n272\nWelcome to the official channel "}
+{"ts": "2026-12-14T17:34:30+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Videos", "action": "click"}}
+{"ts": "2026-12-14T17:34:30+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Videos"}
+{"ts": "2026-12-14T17:34:51+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "back"}}
+{"ts": "2026-12-14T17:34:51+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Back in chrome."}
+{"ts": "2026-12-14T17:34:59+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "play", "query": "Yo Yo Honey Singh most popular video"}}
+{"ts": "2026-12-14T17:35:04+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: Yo Yo Honey Singh most popular video (https://www.youtube.com/watch?v=vRjaGgDsWSo). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-14T17:35:43+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "seek", "offset": "+30"}}
+{"ts": "2026-12-14T17:35:44+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Video now at 0:53 / 3:06 (playing)."}
+{"ts": "2026-12-14T17:35:44+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "seek", "offset": "+30"}}
+{"ts": "2026-12-14T17:35:45+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Video now at 1:24 / 3:06 (playing)."}
+{"ts": "2026-12-14T17:35:45+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "seek", "from_end": "1:00"}}
+{"ts": "2026-12-14T17:35:46+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Video now at 2:06 / 3:06 (playing)."}
+{"ts": "2026-12-14T17:36:13+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "close", "browser": "chrome"}}
+{"ts": "2026-12-14T17:36:13+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No active session for: chrome"}
+{"ts": "2026-12-14T17:36:40+00:00", "event": "voice_tool_call", "tool": "shutdown_jarvis", "args": {}}
+{"ts": "2026-12-14T17:36:40+00:00", "event": "voice_tool_result", "tool": "shutdown_jarvis", "result": "REFUSED shutdown_jarvis: the user said '3 2 1 go' and did NOT explicitly ask to shut down Jarvis itself. They meant closing the browser tab, video, or window — use browser_control(action='close_tab') or video_player(action='stop') instead. Do NOT shut down unless they explicitly say 'close Jarvis' / 'জার্ভিস বন্ধ করো'."}
+{"ts": "2026-12-14T17:36:48+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "close_tab"}}
+{"ts": "2026-12-14T17:36:48+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Closed tab in Google Chrome."}
+{"ts": "2026-12-14T17:45:39+00:00", "event": "voice_tool_call", "tool": "save_memory", "args": {"category": "identity", "value": "Bengali", "key": "language"}}
+{"ts": "2026-12-14T17:45:58+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.google.com", "action": "new_tab", "browser": "chrome"}}
+{"ts": "2026-12-14T17:45:58+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.google.com"}
+{"ts": "2026-12-14T17:45:58+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "list_tabs"}}
+{"ts": "2026-12-14T17:45:59+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No open tabs."}
+{"ts": "2026-12-14T17:45:59+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"title_contains": "Trial AI", "browser": "chrome", "action": "switch_tab"}}
+{"ts": "2026-12-14T17:46:01+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No tab matches: 'Trial AI'"}
+{"ts": "2026-12-14T17:46:02+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"browser": "chrome", "action": "play", "query": "Yo Yo Honey Singh"}}
+{"ts": "2026-12-14T17:46:05+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: Yo Yo Honey Singh (https://www.youtube.com/watch?v=vRjaGgDsWSo). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-14T17:46:30+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "list_tabs"}}
+{"ts": "2026-12-14T17:46:31+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No open tabs."}
+{"ts": "2026-12-14T17:46:51+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"title_contains": "Trial AI", "action": "switch_tab"}}
+{"ts": "2026-12-14T17:46:51+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No open tabs."}
+{"ts": "2026-12-14T17:47:07+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "browser": "chrome", "action": "new_tab"}}
+{"ts": "2026-12-14T17:47:07+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.youtube.com"}
+{"ts": "2026-12-14T17:47:19+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "type", "text": "Yo Yo Honey Singh", "browser": "chrome", "selector": "input#search"}}
+{"ts": "2026-12-14T17:47:20+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Typed into chrome."}
+{"ts": "2026-12-14T17:47:20+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"key": "Enter", "browser": "chrome", "action": "press"}}
+{"ts": "2026-12-14T17:47:21+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T17:47:30+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_text", "browser": "chrome"}}
+{"ts": "2026-12-14T17:47:30+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "All\nShorts\nUnwatched\nVideos\nRecently uploaded\nLive\nFilters\nগান, ইনস্ট্রুমেন্ট ও মিউজিক ভিডিও তৈরি করুন। শুরু করতে শুধু আপনার আইডিয়াটি লিখুন।\nGoogle Labs-এর AI মিউজিক স্টুডিও। আপনার আইডিয়াকে পূর্ণাঙ্গ গানে রূপ দিন।\nSponsored\nFlow Music\nWatch\nLearn more\nYo Yo Honey Singh\n@YoYoHoneySingh\n•\n9.33M subscribers\n•\n272 videos\nSubscribe\nView Channel\nMix\nYouTube Music\nMix\nMix - Yo Yo Honey Singh\nYouTube\nPlaylist\n3:06\nCasa Tupka Anthemo | @YoYoHoneySingh  feat. Priyanshi | Full Video\nYo Yo Honey Singh\n313M\n2mo ago\n2:59\nBrown Rang (8K Video) | Yo Yo Honey Singh | International Villager | Latest Punjabi S"}
+{"ts": "2026-12-14T17:47:31+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "text": "View Channel", "action": "click"}}
+{"ts": "2026-12-14T17:47:31+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: View Channel"}
+{"ts": "2026-12-14T17:47:43+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "go_to", "url": "https://www.youtube.com"}}
+{"ts": "2026-12-14T17:47:43+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com in Google Chrome."}
+{"ts": "2026-12-14T17:47:43+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"query": "Zakir Khan", "browser": "chrome", "engine": "youtube", "action": "search"}}
+{"ts": "2026-12-14T17:47:44+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com/results?search_query=Zakir+Khan in Google Chrome."}
+{"ts": "2026-12-14T17:47:58+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "engine": "youtube", "action": "search", "query": "Khalid Farhan"}}
+{"ts": "2026-12-14T17:47:58+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com/results?search_query=Khalid+Farhan in Google Chrome."}
+{"ts": "2026-12-14T17:48:05+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "smart_click", "text": "Khalid Farhan", "description": "Khalid Farhan Channel Link"}}
+{"ts": "2026-12-14T17:48:05+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Khalid Farhan"}
+{"ts": "2026-12-14T17:48:07+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "click", "selector": "#main-link.channel-link"}}
+{"ts": "2026-12-14T17:48:07+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked selector: #main-link.channel-link"}
+{"ts": "2026-12-14T17:48:17+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "new_tab", "url": "https://www.youtube.com/@KhalidFarhan/videos?view=0&sort=p&shelf_id=0"}}
+{"ts": "2026-12-14T17:48:17+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.youtube.com/@KhalidFarhan/videos?view=0&sort=p&shelf_id=0"}
+{"ts": "2026-12-14T17:48:18+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "browser": "chrome", "selector": "ytd-rich-grid-media a#video-title-link"}}
+{"ts": "2026-12-14T17:48:18+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found on active tab: ytd-rich-grid-media a#video-title-link"}
+{"ts": "2026-12-14T17:48:19+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "tab"}}
+{"ts": "2026-12-14T17:48:19+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: tab"}
+{"ts": "2026-12-14T17:48:20+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "enter"}}
+{"ts": "2026-12-14T17:48:20+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T17:48:33+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "close_tab"}}
+{"ts": "2026-12-14T17:48:34+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Closed tab in Google Chrome."}
+{"ts": "2026-12-14T17:48:35+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "verify_page"}}
+{"ts": "2026-12-14T17:48:35+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Cannot run 'verify_page' — no controllable Playwright session for chrome yet. Call action='attach' (if the browser is running with CDP on port 9222) or action='start_debug' (relaunches the browser in control mode, keeping your profile and logins). I will not open a separate automation window — that would operate on a tab you cannot see."}
+{"ts": "2026-12-14T17:48:35+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"title_contains": "Khalid Farhan", "browser": "chrome", "action": "switch_tab"}}
+{"ts": "2026-12-14T17:48:36+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Switched to tab: Khalid Farhan - YouTube"}
+{"ts": "2026-12-14T17:48:36+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_text"}}
+{"ts": "2026-12-14T17:48:37+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Khalid Farhan\n@iamkhalidfarhan\n1.98M\n654\nGeeking out content and digital marketing. Part-time gardener. Part-time entrepreneur. \n...more\n YouTube\nand 1 more link\nSubscribe\nCommunity\nHome\nVideos\nShorts\nPodcasts\nPlaylists\nPosts\nHow to Make $$$ Online {Step by Step} w/ Spencer Haws from Niche Pursuits\n328,511 views\n2y ago\nLooking to grow online? Try our services here: https://makluinitiative.com\nFollow Me On Instagram: https://www.instagram.com/iamkhalidfa...\n\nSpencer from Niche Pursuits (Nichepursuits.com) shares his journey as an entrepreneur here. I have been a huge admirer of Spencer and what"}
+{"ts": "2026-12-14T17:48:37+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"direction": "down", "action": "scroll", "browser": "chrome"}}
+{"ts": "2026-12-14T17:48:38+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 600px in chrome."}
+{"ts": "2026-12-14T17:48:38+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "scroll", "browser": "chrome", "direction": "down"}}
+{"ts": "2026-12-14T17:48:38+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 600px in chrome."}
+{"ts": "2026-12-14T17:48:39+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "direction": "down", "action": "scroll"}}
+{"ts": "2026-12-14T17:48:39+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 600px in chrome."}
+{"ts": "2026-12-14T17:48:40+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "scroll", "direction": "down"}}
+{"ts": "2026-12-14T17:48:40+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 600px in chrome."}
+{"ts": "2026-12-14T17:48:41+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"direction": "down", "browser": "chrome", "action": "scroll"}}
+{"ts": "2026-12-14T17:48:41+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 600px in chrome."}
+{"ts": "2026-12-14T17:48:42+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "scroll", "direction": "down"}}
+{"ts": "2026-12-14T17:48:42+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 600px in chrome."}
+{"ts": "2026-12-14T17:48:46+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "direction": "up", "action": "scroll"}}
+{"ts": "2026-12-14T17:48:46+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled up by 600px in chrome."}
+{"ts": "2026-12-14T17:48:47+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Videos", "browser": "chrome", "action": "click"}}
+{"ts": "2026-12-14T17:48:47+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Videos"}
+{"ts": "2026-12-14T17:49:00+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_text", "browser": "chrome"}}
+{"ts": "2026-12-14T17:49:00+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Khalid Farhan\n@iamkhalidfarhan\n1.98M\n654\nGeeking out content and digital marketing. Part-time gardener. Part-time entrepreneur. \n...more\n YouTube\nand 1 more link\nSubscribe\nCommunity\nHome\nVideos\nShorts\nPodcasts\nPlaylists\nPosts\nLatest\nPopular\nOldest\n12:33\n২০২৭ সালে ব্যবসা শুরু করতে চান? New Business Ideas for Bangladesh\n76K\n1d ago\n11:15\nAustria লবণ দিয়ে বড়লোক হল যেভাবে\n60K\n2d ago\n21:00\nDirectory বানানো এত সহজ?\n66K\n6d ago\n23:30\nএত বিপদ গিয়েছে এই একটা শহরের ওপর দিয়ে?\n108K\n9d ago\n3:35:38\nThe last scam of 2026 just finished 🥺\n84K\n11d ago\n16:08\nআপনার কি Game বানানো শেখা উচিত?\n102K\n2w ago\n17:55\nai দিয়"}
+{"ts": "2026-12-14T17:49:01+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "browser": "chrome", "text": "Popular"}}
+{"ts": "2026-12-14T17:49:01+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Popular"}
+{"ts": "2026-12-14T17:49:02+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "ytd-rich-grid-media a#video-title-link", "action": "click", "browser": "chrome"}}
+{"ts": "2026-12-14T17:49:02+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found on active tab: ytd-rich-grid-media a#video-title-link"}
+{"ts": "2026-12-14T17:49:03+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "tab"}}
+{"ts": "2026-12-14T17:49:03+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: tab"}
+{"ts": "2026-12-14T17:49:03+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "press", "key": "enter"}}
+{"ts": "2026-12-14T17:49:04+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Pressed: enter"}
+{"ts": "2026-12-14T17:49:15+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"title_contains": "Khalid Farhan - YouTube", "action": "switch_tab"}}
+{"ts": "2026-12-14T17:49:15+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Switched to tab: Khalid Farhan - YouTube"}
+{"ts": "2026-12-14T17:49:16+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_text"}}
+{"ts": "2026-12-14T17:49:16+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Khalid Farhan\n@iamkhalidfarhan\n1.98M\n654\nGeeking out content and digital marketing. Part-time gardener. Part-time entrepreneur. \n...more\n YouTube\nand 1 more link\nSubscribe\nCommunity\nHome\nVideos\nShorts\nPodcasts\nPlaylists\nPosts\nLatest\nPopular\nOldest\nক্লায়েন্টকে কোন অফার দিলে সে না বলতে পারে না? #shorts\n1.9K views\nকম স্কিল নিয়েও কেন অন্যজন চাকরিটা পায়? #shorts\n6.2K views\nপ্রথম ক্লায়েন্ট পেতে বন্ধুদের কী জিজ্ঞেস করবেন? #shorts\n4.6K views\nAI দিয়ে অ্যাপ বানালেই কি সাফল্য? #shorts\n5.7K views\nকোটি ফলোয়ার থাকলেও বিজনেসে লাভ হয় না কেন? #shorts\n3.3K views\n৯০% কোয়ালিটি টাকা দিয়ে, নাকি ৭০% ফ্রিতে?"}
+{"ts": "2026-12-14T17:49:17+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"direction": "up", "browser": "chrome", "action": "scroll"}}
+{"ts": "2026-12-14T17:49:17+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled up by 600px in chrome."}
+{"ts": "2026-12-14T17:49:18+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_text", "browser": "chrome"}}
+{"ts": "2026-12-14T17:49:18+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Khalid Farhan\n@iamkhalidfarhan\n1.98M\n654\nGeeking out content and digital marketing. Part-time gardener. Part-time entrepreneur. \n...more\n YouTube\nand 1 more link\nSubscribe\nCommunity\nHome\nVideos\nShorts\nPodcasts\nPlaylists\nPosts\nLatest\nPopular\nOldest\nক্লায়েন্টকে কোন অফার দিলে সে না বলতে পারে না? #shorts\n1.9K views\nকম স্কিল নিয়েও কেন অন্যজন চাকরিটা পায়? #shorts\n6.2K views\nপ্রথম ক্লায়েন্ট পেতে বন্ধুদের কী জিজ্ঞেস করবেন? #shorts\n4.6K views\nAI দিয়ে অ্যাপ বানালেই কি সাফল্য? #shorts\n5.7K views\nকোটি ফলোয়ার থাকলেও বিজনেসে লাভ হয় না কেন? #shorts\n3.3K views\n৯০% কোয়ালিটি টাকা দিয়ে, নাকি ৭০% ফ্রিতে?"}
+{"ts": "2026-12-14T17:49:19+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "go_to", "url": "https://www.youtube.com/@KhalidFarhan/videos?view=0&sort=p&shelf_id=0", "browser": "chrome"}}
+{"ts": "2026-12-14T17:49:19+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com/@KhalidFarhan/videos?view=0&sort=p&shelf_id=0 in Google Chrome."}
+{"ts": "2026-12-14T17:49:20+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "ytd-rich-grid-media a#video-title-link", "action": "click", "browser": "chrome"}}
+{"ts": "2026-12-14T17:49:20+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found on active tab: ytd-rich-grid-media a#video-title-link"}
+{"ts": "2026-12-14T17:49:21+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "first video thumbnail", "action": "click"}}
+{"ts": "2026-12-14T17:49:21+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked at current position [left]"}
+{"ts": "2026-12-14T17:49:22+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"keys": "tab", "action": "hotkey"}}
+{"ts": "2026-12-14T17:49:22+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Hotkey: tab"}
+{"ts": "2026-12-14T17:49:22+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"keys": "enter", "action": "hotkey"}}
+{"ts": "2026-12-14T17:49:23+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Hotkey: enter"}
+{"ts": "2026-12-14T17:49:30+00:00", "event": "voice_tool_call", "tool": "undo", "args": {"action": "undo"}}
+{"ts": "2026-12-14T17:49:30+00:00", "event": "voice_tool_result", "tool": "undo", "result": "There is nothing to undo. I only track things I changed myself — files I moved or wrote, and settings I adjusted."}
+{"ts": "2026-12-14T17:50:18+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "Play button on video"}}
+{"ts": "2026-12-14T17:50:22+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Element not found on screen: 'Play button on video'"}
+{"ts": "2026-12-14T17:50:23+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "hotkey", "keys": "k"}}
+{"ts": "2026-12-14T17:50:23+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Hotkey: k"}

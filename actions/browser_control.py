@@ -8,6 +8,7 @@ import platform
 import shutil
 import subprocess
 import threading
+import time
 import webbrowser
 from pathlib import Path
 from typing import Callable, Optional
@@ -2248,13 +2249,15 @@ _NO_CONSENT_ACTIONS = {
     # ordinary interaction
     "scroll", "click", "smart_click", "coord_click", "hover", "press",
     "type", "smart_type", "keystroke", "shortcut", "find", "find_close",
-    "enable_js", "close_all_tabs",
+    "enable_js", "close_all_tabs", "auto_scroll", "stop_scroll",
     # looking at / checking the page the user just asked us to open
     "screenshot", "get_text", "verify_page", "inspect_form", "task_state",
     "dismiss_dialogs", "probe_selector", "attach",
     # media
-    "play_youtube", "youtube_play", "play_video",
-    "seek_video", "skip_video", "video_seek", "video_control", "skip_ad",
+    "play_youtube", "youtube_play", "play_video", "click_video",
+    "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
+    "pause_video", "resume_video", "pause", "resume", "skip_ad", "auto_skip_ads",
+    "open_profile", "switch_profile", "list_profiles",
     # settings / prefs that only touch JARVIS's own config
     "set_pref", "get_prefs", "clear_prefs", "trust_me",
     "trust_site", "untrust_site", "list_trusted_sites",
@@ -2364,7 +2367,8 @@ def _gate_sensitive(action: str, parameters: dict,
 # without any CDP relaunch. Everything else (fill_form, screenshot,
 # new_tab/close_tab across windows, back/forward...) still goes to Playwright.
 _APPLESCRIPT_ACTIONS = {
-    "get_text", "get_url", "scroll", "list_tabs", "switch_tab",
+    "get_text", "get_url", "scroll", "auto_scroll", "stop_scroll",
+    "list_tabs", "switch_tab",
     "press", "click", "smart_click",
     "go_to", "navigate", "search", "new_tab", "close_tab", "close_all_tabs",
     "back", "forward", "reload", "screenshot",
@@ -2373,10 +2377,15 @@ _APPLESCRIPT_ACTIONS = {
     "keystroke", "shortcut", "find", "find_close",
     "next_tab", "prev_tab", "reopen_tab",
     "enable_js", "focus_address",
-    # State + pointer + media timeline
-    "get_state", "hover", "coord_click",
-    "seek_video", "skip_video", "video_seek", "video_control", "skip_ad",
+    # State + pointer + media timeline + profiles
+    "get_state", "hover", "coord_click", "click_video",
+    "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
+    "pause_video", "resume_video", "pause", "resume", "skip_ad", "auto_skip_ads",
+    "open_profile", "switch_profile", "list_profiles",
 }
+
+
+_LAST_CLICK_OK: tuple[float, str] = (0.0, "")
 
 
 def _try_applescript(browser: str | None, action: str, params: dict) -> str | None:
@@ -2405,8 +2414,22 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
             return _macchrome.active_url(name)
         if action == "get_text":
             return _macchrome.get_text(name, limit=int(params.get("limit", 4000)))
+        if action == "stop_scroll":
+            return _macchrome.stop_auto_scroll()
+        if action == "auto_scroll":
+            return _macchrome.start_auto_scroll(
+                name,
+                direction=params.get("direction", "down"),
+                speed=params.get("speed", "medium"),
+            )
         if action == "scroll":
             direction = params.get("direction", "down")
+            if params.get("continuous"):
+                return _macchrome.start_auto_scroll(
+                    name,
+                    direction=direction,
+                    speed=params.get("speed", "medium"),
+                )
             amount = int(params.get("amount", 600))
             try:
                 return _macchrome.scroll(name, direction=direction, amount=amount)
@@ -2445,16 +2468,40 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
             return _macchrome.reopen_tab(name)
         if action == "enable_js":
             return _macchrome.enable_js_from_apple_events(name)
+        if action == "list_profiles":
+            return _macchrome.list_profiles(name)
+        if action in ("open_profile", "switch_profile"):
+            return _macchrome.open_profile(
+                name,
+                profile=params.get("profile") or params.get("text") or params.get("value") or "",
+                url=params.get("url") or "",
+            )
+        if action == "click_video":
+            return _macchrome.click_video(
+                name,
+                index=int(params.get("index") or 1),
+                sort=params.get("sort"),
+            )
         if action == "skip_ad":
             return _macchrome.skip_ad(name, wait_seconds=float(params.get("wait_seconds", 6.0)))
-        if action in ("seek_video", "skip_video", "video_seek", "video_control"):
+        if action == "auto_skip_ads":
+            en = params.get("enabled")
+            if en is None:
+                return _macchrome.set_auto_ad_skipper(True)
+            return _macchrome.set_auto_ad_skipper(bool(en))
+        if action in ("seek_video", "skip_video", "video_seek", "video_control", "playback_action", "pause_video", "resume_video", "pause", "resume"):
+            _p_act = params.get("playback_action") or params.get("command")
+            if not _p_act and action in ("pause_video", "pause"):
+                _p_act = "pause"
+            elif not _p_act and action in ("resume_video", "resume"):
+                _p_act = "resume"
             return _macchrome.seek_video(
                 name,
                 position=params.get("position") or params.get("timestamp"),
                 offset=params.get("offset") or params.get("seconds"),
                 from_end=params.get("from_end"),
                 percent=params.get("percent"),
-                playback_action=params.get("playback_action") or params.get("command"),
+                playback_action=_p_act,
             )
         if action == "search":
             engine = (params.get("engine") or "google").lower()
@@ -2464,7 +2511,15 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
                 return "Empty search query."
             return _macchrome.navigate(name, base + q.replace(" ", "+"))
         if action == "new_tab":
-            return _macchrome.new_tab(name, params.get("url", "").strip())
+            new_u = params.get("url", "").strip()
+            if new_u:
+                try:
+                    from actions import browser_autopilot as _bap
+                    if _bap.is_autopilot_running():
+                        _bap.stop_autopilot()
+                except Exception:
+                    pass
+            return _macchrome.new_tab(name, new_u)
         if action == "close_tab":
             idx = params.get("index")
             return _macchrome.close_tab(name, index=int(idx) if idx is not None else None)
@@ -2485,13 +2540,35 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
             text = params.get("text", "")
             if not text:
                 return "No text to type."
+            sel = (params.get("selector") or "").strip()
+            # Guard: NEVER blindly type into generic/obfuscated selectors (like
+            # `input[type="text"]` or `.x1i10h5b > input`) on Meta Ads Manager —
+            # that overwrites Campaign Name with a budget number! Route to autopilot.
             try:
-                return _macchrome.type_text(
+                _cur_u = (_macchrome.active_url(name) or "").lower()
+            except Exception:
+                _cur_u = ""
+            _is_complex_app = any(h in _cur_u for h in ("adsmanager.facebook.com", "business.facebook.com"))
+            _generic_sel = sel.lower() in ("", "input", "input[type=\"text\"]", "input[type='text']", "[role=\"textbox\"]")
+            if _is_complex_app and _generic_sel:
+                return (
+                    f"BLOCKED generic type('{text[:40]}') on Meta Ads Manager (using '{sel or 'empty'}' "
+                    "risks overwriting the wrong box like Campaign Name!). "
+                    "Call browser_autopilot(action='run', goal='<exact field and value to set>') instead."
+                )
+            try:
+                res = _macchrome.type_text(
                     name,
-                    selector=params.get("selector"),
+                    selector=sel or None,
                     text=text,
                     clear_first=bool(params.get("clear_first", True)),
                 )
+                if _is_complex_app and res.startswith("Could not find"):
+                    return (
+                        f"{res} [HINT: Do NOT guess CSS selectors on Meta Ads Manager — "
+                        "call browser_autopilot(action='run', goal='<exact field and value to set>') instead!]"
+                    )
+                return res
             except Exception:
                 # JS blocked — type into whatever is currently focused via
                 # real OS keystrokes. Caller should Tab/click into the field
@@ -2581,6 +2658,12 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
                 lines.append(f"  [{i}] {t['title'][:60]}  —  {t['url'][:80]}{mk}")
             return "Open tabs:\n" + "\n".join(lines)
         if action == "switch_tab":
+            try:
+                from actions import browser_autopilot as _bap_sw
+                if _bap_sw.is_autopilot_running():
+                    _bap_sw.stop_autopilot()
+            except Exception:
+                pass
             idx = params.get("index")
             return _macchrome.switch_tab(
                 name,
@@ -2588,21 +2671,74 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
                 title_contains=params.get("title_contains"),
             )
         if action == "click" or action == "smart_click":
+            global _LAST_CLICK_OK
             selector = (params.get("selector") or "").strip()
             text = (params.get("text") or params.get("description") or "").strip()
             # Auto-route YouTube Skip Ad clicks to real-mouse + verified skip_ad
             if (text.lower() in ("skip", "skip ad", "skip ads", "skip button", "skip video ad")
                     or ("skip" in selector.lower() and "ytp" in selector.lower())):
                 return _macchrome.skip_ad(name)
+            # Duplicate-click guard: if the exact same text was just clicked
+            # successfully within the last 4.5s (e.g. model echoed the click
+            # right after the page navigated to the new video!), do not fail!
+            if text and not selector:
+                _prev_ts, _prev_txt = _LAST_CLICK_OK
+                if _prev_txt == text.lower() and (time.monotonic() - _prev_ts) < 4.5:
+                    return f"Already clicked and opened '{text}'."
             if selector:
                 res = _macchrome.click_selector(name, selector)
                 if res.startswith("Clicked") or not text:
+                    if not res.startswith("Clicked"):
+                        try:
+                            _cur_u = (_macchrome.active_url(name) or "").lower()
+                        except Exception:
+                            _cur_u = ""
+                        if any(h in _cur_u for h in ("adsmanager.facebook.com", "business.facebook.com", "facebook.com", "notion.so", "mail.google.com")):
+                            return (
+                                f"{res} [HINT: Do NOT guess CSS selectors on complex web apps — "
+                                "call browser_autopilot(action='run', goal='<what to click or do>') instead!]"
+                            )
                     return res
             if text:
-                return _macchrome.click_text(name, text)
+                res = _macchrome.click_text(name, text)
+                if res.startswith(("Clicked", "Already open")):
+                    _LAST_CLICK_OK = (time.monotonic(), text.lower())
+                    return res
+                # Automatic visual fallback: if the text is inside a thumbnail
+                # image or differs slightly from DOM text (e.g. Bengali STT vs
+                # English thumbnail), visually locate it on screen and click
+                # with the real mouse cursor instead of giving up!
+                try:
+                    from actions.computer_control import _screen_find, _click as _os_click
+                    _macchrome.activate(name)
+                    found = _screen_find(text)
+                    if found:
+                        # Guard: on YouTube search results, NEVER visually click the top
+                        # search input box or top-right account avatar (y < 155)!
+                        try:
+                            _u_vf = (_macchrome.active_url(name) or "").lower()
+                        except Exception:
+                            _u_vf = ""
+                        if "youtube.com/results" in _u_vf and found[1] < 155:
+                            return f"Could not find YouTube search result matching '{text}' below the top search bar."
+                        _os_click(found[0], found[1])
+                        _LAST_CLICK_OK = (time.monotonic(), text.lower())
+                        return f"Clicked visually '{text}' at ({found[0]}, {found[1]}) in {name}."
+                except Exception as _ve:
+                    print(f"[Browser] visual click fallback error: {_ve}")
+                return res
             return "Provide 'text' or 'selector' to click."
         if action == "press":
             key = (params.get("key") or "Enter").lower()
+            if key in ("escape", "esc"):
+                try:
+                    if "adsmanager.facebook.com" in (_macchrome.active_url(name) or "").lower():
+                        return (
+                            "Skipped Escape on Meta Ads Manager (Escape closes the campaign editor "
+                            "and triggers 'Publish draft items?')."
+                        )
+                except Exception:
+                    pass
             try:
                 return _macchrome.press_key(name, key)
             except Exception:
@@ -2631,7 +2767,9 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
         if ("Allow JavaScript from Apple Events" in err
                 or "JavaScript through AppleScript is turned off" in err):
             return err
-        return None
+        # Return the real AppleScript error on macOS Chromium so callers see
+        # why it failed instead of hitting a misleading "not supported" fallback.
+        return f"Browser {action} on {name} failed: {err[:180]}"
     return None
 
 
@@ -2643,6 +2781,35 @@ def browser_control(
 ) -> str:
     params  = dict(parameters or {})
     action  = params.get("action", "").lower().strip()
+    if action in ("press_key", "send_key", "key"):
+        action = "press"
+        params["action"] = "press"
+        if not params.get("key"):
+            params["key"] = params.get("value") or params.get("text") or "enter"
+    elif action in ("close_current_tab",):
+        action = "close_tab"
+        params["action"] = "close_tab"
+    elif action in ("go_back", "navigate_back", "page_back"):
+        action = "back"
+        params["action"] = "back"
+    elif action in ("go_forward", "navigate_forward", "page_forward"):
+        action = "forward"
+        params["action"] = "forward"
+    elif action in ("stop_scrolling", "stop_auto_scroll"):
+        action = "stop_scroll"
+        params["action"] = "stop_scroll"
+    elif action in ("continuous_scroll", "keep_scrolling"):
+        action = "auto_scroll"
+        params["action"] = "auto_scroll"
+
+    # Any active interaction or navigation cleanly stops background auto-scroll.
+    if (_OS == "Darwin" and _macchrome is not None
+            and action not in ("auto_scroll", "stop_scroll", "get_state", "get_url", "get_text", "list_tabs")):
+        try:
+            _macchrome.stop_auto_scroll()
+        except Exception:
+            pass
+
     browser = params.get("browser", "").lower().strip() or None
     result  = "Unknown action."
 
@@ -2661,16 +2828,51 @@ def browser_control(
     # Resolve the video and open its watch page directly: it autoplays, so no
     # result click, no JavaScript-from-AppleEvents and no permission prompt.
     # Also accepts a YouTube link or a search-results link as the target.
+    if action == "list_profiles" and _OS == "Darwin" and _macchrome is not None:
+        result = _macchrome.list_profiles(browser or "chrome")
+        _log(player, result)
+        return result
+
+    if action in ("open_profile", "switch_profile") and _OS == "Darwin" and _macchrome is not None:
+        result = _macchrome.open_profile(
+            browser or "chrome",
+            profile=params.get("profile") or params.get("text") or params.get("value") or "",
+            url=params.get("url") or "",
+        )
+        _log(player, result)
+        return result
+
+    if action == "click_video" and _OS == "Darwin" and _macchrome is not None:
+        title_hint = (params.get("text") or params.get("title") or params.get("query") or "").strip()
+        if title_hint and not params.get("index"):
+            result = _macchrome.click_text(browser or "chrome", title_hint)
+        else:
+            result = _macchrome.click_video(
+                browser or "chrome",
+                index=int(params.get("index") or 1),
+                sort=params.get("sort"),
+            )
+        _log(player, result)
+        return result
+
     if action == "skip_ad":
         from actions import youtube_video as _yt
         result = _yt._handle_skip_ad(params, player=player)
         _log(player, result)
         return result
 
-    if action in ("seek_video", "skip_video", "video_seek", "video_control"):
+    if action in ("seek_video", "skip_video", "video_seek", "video_control", "playback_action", "pause_video", "resume_video", "pause", "resume"):
         from actions import youtube_video as _yt
+        _fb_act = params.get("playback_action") or params.get("command")
+        if not _fb_act:
+            if action in ("pause_video", "pause"):
+                _fb_act = "pause"
+            elif action in ("resume_video", "resume"):
+                _fb_act = "resume"
+            else:
+                _fb_act = "seek"
         result = _yt._handle_control(
-            {**params, "action": params.get("playback_action") or params.get("command") or "seek"},
+            {**params, "action": _fb_act},
             player=player,
         )
         _log(player, result)
@@ -2689,8 +2891,13 @@ def browser_control(
             print(f"[Browser] YouTube resolve failed: {e}")
         if watch:
             _open_native(watch, browser)
+            if _OS == "Darwin" and _macchrome is not None:
+                try:
+                    _macchrome.arm_auto_ad_skip(browser or "chrome", boost_seconds=35.0)
+                except Exception:
+                    pass
             result = (f"Playing on YouTube: {watch} — the watch page is open "
-                      f"and starts by itself. Nothing else to click.")
+                      f"and starts by itself (auto-ad-skipper active). Nothing else to click.")
         else:
             from urllib.parse import quote_plus
             page = ("https://www.youtube.com/results?search_query="
@@ -2740,8 +2947,20 @@ def browser_control(
         return result
 
     if action == "close":
-        target = browser or _registry._active_browser
-        result = _registry.close_one(target) if target else "No browser specified."
+        target = _ALIASES.get(
+            (browser or _registry._active_browser or _detect_default_browser()).lower().strip(),
+            (browser or _registry._active_browser or _detect_default_browser()).lower().strip(),
+        )
+        parts = []
+        if _registry.has(target):
+            parts.append(_registry.close_one(target))
+        if _OS == "Darwin" and _macchrome is not None and _macchrome.app_name(target):
+            if _macchrome.is_running(target):
+                try:
+                    parts.append(_macchrome.quit_browser(target))
+                except Exception as _e:
+                    parts.append(f"Could not quit {target}: {_e}")
+        result = " | ".join(parts) if parts else f"{target} is not running."
         _log(player, result)
         return result
 
@@ -2884,6 +3103,15 @@ def browser_control(
     # opens here. The only exception: if an automation flow is already running,
     # navigation continues in that window (so multi-step tasks aren't split).
     if action in ("go_to", "search", "new_tab"):
+        if params.get("profile") and _OS == "Darwin" and _macchrome is not None:
+            if action == "search":
+                base = _SEARCH_ENGINES.get((params.get("engine") or "google").lower(), _SEARCH_ENGINES["google"])
+                p_url = base + (params.get("query") or "").replace(" ", "+")
+            else:
+                p_url = (params.get("url") or "").strip()
+            result = _macchrome.open_profile(browser or "chrome", profile=params["profile"], url=p_url)
+            _log(player, result)
+            return result
         if _registry.has(browser):
             sess = _registry.get(browser)
             try:
@@ -2929,26 +3157,45 @@ def browser_control(
             return result
 
         if action == "search":
-            base    = _SEARCH_ENGINES.get(params.get("engine", "google").lower(),
-                                          _SEARCH_ENGINES["google"])
-            nav_url = base + params.get("query", "").replace(" ", "+")
+            eng = (params.get("engine") or "google").lower().strip()
+            q = (params.get("query") or "").strip()
+            # If the user is ALREADY on a YouTube tab and asked to search (or
+            # mentioned YouTube) while engine defaulted to 'google', route to
+            # YouTube search instead of leaving YouTube for Google Search!
+            if eng == "google" and q and "google" not in q.lower() and _OS == "Darwin" and _macchrome is not None:
+                try:
+                    _nm_chk = _ALIASES.get((browser or _detect_default_browser()).lower().strip(),
+                                           (browser or _detect_default_browser()).lower().strip())
+                    _cur_u = _macchrome.active_url(_nm_chk) if (_macchrome.app_name(_nm_chk) and _macchrome.is_running(_nm_chk)) else ""
+                except Exception:
+                    _cur_u = ""
+                if "youtube.com" in (_cur_u or "").lower() or "youtube" in q.lower():
+                    eng = "youtube"
+                    import re as _re
+                    cleaned_q = _re.sub(r"\b(?:youtube\s+channel|youtube)\b", "", q, flags=_re.I).strip()
+                    if cleaned_q:
+                        q = cleaned_q
+            base    = _SEARCH_ENGINES.get(eng, _SEARCH_ENGINES["google"])
+            nav_url = base + q.replace(" ", "+")
         else:
             nav_url = params.get("url", "").strip()
 
         result = ""
-        # go_to / search reuse the CURRENT tab of an already-running Chromium
-        # browser on macOS. `open -a` opens a brand-new tab on every call, so a
-        # three-step "open YouTube, search, open video" left the user with a
-        # pile of tabs to close. new_tab still opens a new tab, on purpose.
-        if (action != "new_tab" and nav_url and _OS == "Darwin"
-                and _macchrome is not None):
+        # On macOS Chromium:
+        # - new_tab ALWAYS creates a real new tab (even when URL is empty!).
+        # - go_to / search reuse the CURRENT tab so multi-step browsing doesn't
+        #   spawn piles of extra tabs.
+        if _OS == "Darwin" and _macchrome is not None:
             try:
                 _nm = _ALIASES.get((browser or _detect_default_browser()).lower().strip(),
                                    (browser or _detect_default_browser()).lower().strip())
                 if _macchrome.app_name(_nm) and _macchrome.is_running(_nm):
-                    result = _macchrome.navigate(_nm, _normalize_url(nav_url))
+                    if action == "new_tab":
+                        result = _macchrome.new_tab(_nm, _normalize_url(nav_url) if nav_url else "")
+                    elif nav_url:
+                        result = _macchrome.navigate(_nm, _normalize_url(nav_url))
             except Exception as _e:                         # noqa: BLE001
-                print(f"[Browser] same-tab navigate failed, opening natively: {_e}")
+                print(f"[Browser] macOS AppleScript {action} failed, opening natively: {_e}")
                 result = ""
         if not result:
             result = _open_native(nav_url, browser)
@@ -3022,14 +3269,16 @@ def browser_control(
             except Exception as e:
                 print(f"[Browser] Auto-attach failed ({e}) — falling back to launch.")
         elif _OS == "Darwin" and _macchrome is not None and _macchrome.app_name(target_name) is not None:
-            # macOS Chromium browser is running and AppleScript can drive it
-            # for every read/click/type/scroll/navigate action. The CDP relaunch
-            # nudge used to live here, but Chrome M136+ refuses to expose the
-            # debug port on the default profile — the relaunch never attaches,
-            # just closes the user's browser in a loop. _try_applescript above
-            # already handled whatever it can; fall through only for the few
-            # actions AppleScript cannot do (e.g. true DevTools features).
-            print(f"[Browser] AppleScript bridge covers {target_name}; skipping CDP nudge.")
+            # NEVER silently spawn a second ghost Playwright Chrome window when
+            # the user's real Chromium browser is already running on macOS.
+            result = (
+                f"Browser action '{action}' is not supported via AppleScript on your "
+                f"running {target_name} (and I will not open a separate ghost browser window). "
+                f"Use a supported verb (go_to, search, click, type, press, scroll, seek_video, "
+                f"skip_ad, close_tab, switch_tab) or computer_control."
+            )
+            _log(player, result)
+            return result
         else:
             result = (
                 f"You already have {target_name} open, but I can't control it "
@@ -3167,7 +3416,7 @@ TOOL = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "play_youtube | go_to | search | click | coord_click | hover | type | scroll | fill_form | smart_click | smart_type | get_text | get_url | get_state | verify_page | inspect_form | task_state | dismiss_dialogs | probe_selector | press | new_tab | close_tab | reopen_tab | next_tab | prev_tab | list_tabs | switch_tab | screenshot | back | forward | reload | keystroke | shortcut | focus_address | find | find_close | enable_js | set_pref | get_prefs | clear_prefs | trust_site | untrust_site | list_trusted_sites | attach | attach_help | start_debug | switch | list_browsers | close | close_all | trust_me"
+                "description": "play_youtube | go_to | search | click | click_video | skip_ad | seek_video | coord_click | hover | type | scroll | auto_scroll | stop_scroll | fill_form | smart_click | smart_type | get_text | get_url | get_state | verify_page | inspect_form | task_state | dismiss_dialogs | probe_selector | press | new_tab | close_tab | close_all_tabs | reopen_tab | next_tab | prev_tab | list_tabs | switch_tab | open_profile | list_profiles | screenshot | back | forward | reload | keystroke | shortcut | focus_address | find | find_close | enable_js | set_pref | get_prefs | clear_prefs | trust_site | untrust_site | list_trusted_sites | attach | attach_help | start_debug | switch | list_browsers | close | close_all | trust_me"
             },
             "browser": {
                 "type": "STRING",
@@ -3183,7 +3432,7 @@ TOOL = {
             },
             "engine": {
                 "type": "STRING",
-                "description": "Search engine: google | bing | duckduckgo | yandex (default: google)"
+                "description": "Search engine: google | youtube | bing | duckduckgo | yandex (default: google; use youtube when searching YouTube)"
             },
             "selector": {
                 "type": "STRING",
@@ -3204,6 +3453,14 @@ TOOL = {
             "amount": {
                 "type": "INTEGER",
                 "description": "Scroll amount in pixels (default: 500)"
+            },
+            "continuous": {
+                "type": "BOOLEAN",
+                "description": "For scroll: true to keep scrolling continuously until action='stop_scroll' (same as action='auto_scroll')."
+            },
+            "speed": {
+                "type": "STRING",
+                "description": "For auto_scroll: slow | medium | fast (default: medium)."
             },
             "key": {
                 "type": "STRING",
@@ -3276,6 +3533,14 @@ TOOL = {
             "playback_action": {
                 "type": "STRING",
                 "description": "For seek_video / video_control: pause | resume | toggle | mute | unmute | fullscreen | status."
+            },
+            "profile": {
+                "type": "STRING",
+                "description": "Chrome/Brave/Edge profile name or email (e.g. 'trial ai', 'Md Nurnobi', 'dev') for open_profile / switch_profile or go_to / new_tab / search."
+            },
+            "sort": {
+                "type": "STRING",
+                "description": "For click_video on a YouTube channel: 'popular' | 'latest' | 'oldest' — switches to Videos -> sort chip, waits for grid reload, then plays video #index."
             },
             "fields": {
                 "type": "OBJECT",

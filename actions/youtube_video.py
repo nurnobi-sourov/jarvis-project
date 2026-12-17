@@ -132,29 +132,56 @@ _YT_CHANNEL_FILTER = "EgIQAg%3D%3D"
 
 
 def _channel_popular_video_url(query: str) -> str | None:
-    """Find the most-viewed video on the artist/creator's OWN official channel."""
+    """Find the TRUE all-time most-viewed video uploaded on the creator's
+    OWN official channel (never third-party labels like T-Series/Zee Music,
+    and not limited to just their 30 newest uploads)."""
     if not _REQUESTS_OK:
         return None
     name = re.sub(r"\s+", " ", _FILLER_WORDS.sub(" ", query)).strip(" -,.")
     if not name:
         return None
     try:
+        # 1. Resolve the official channel's handle and channelId
         r = requests.get(
             "https://www.youtube.com/results?search_query="
             f"{quote_plus(name)}&sp={_YT_CHANNEL_FILTER}",
             headers=HEADERS, timeout=10)
-        m = re.search(r'"canonicalBaseUrl":"(/@[^"]+|/channel/[^"]+)"', r.text)
-        if not m:
+        m_h = re.search(r'"canonicalBaseUrl":"(/@[^"]+|/channel/[^"]+)"', r.text)
+        m_c = re.search(r'"channelId":"(UC[A-Za-z0-9_-]{22})"', r.text)
+        if not m_h and not m_c:
             return None
-        handle = m.group(1)
-        # Try yt-dlp flat extraction on the channel's videos tab sorted by views
+        handle = m_h.group(1) if m_h else f"/channel/{m_c.group(1)}"
+        chan_id = m_c.group(1) if m_c else ""
+        want_tokens = {t.lower() for t in (handle, f"/channel/{chan_id}" if chan_id else "", chan_id) if t}
+
+        # 2. Search YouTube sorted by View Count (sp=CAMSAhAB) and pick the
+        #    highest-viewed videoRenderer whose owner matches THIS channel.
+        r_pop = requests.get(
+            "https://www.youtube.com/results?search_query="
+            f"{quote_plus(name)}&sp={_YT_POPULAR_FILTER}",
+            headers=HEADERS, timeout=10)
+        for chunk in r_pop.text.split('"videoRenderer":{')[1:]:
+            seg = chunk[:6000]
+            vid_m = re.search(r'"videoId":"([A-Za-z0-9_-]{11})"', seg)
+            if not vid_m:
+                continue
+            vid = vid_m.group(1)
+            if f"/shorts/{vid}" in seg:
+                continue
+            seg_low = seg.lower()
+            if any(tok in seg_low for tok in want_tokens):
+                print(f"[YouTube] all-time popular on {handle}: {vid}")
+                return f"https://www.youtube.com/watch?v={vid}"
+
+        # 3. Fallback: yt-dlp flat extraction across up to 200 uploads on the channel
         try:
             import yt_dlp
             opts = {"quiet": True, "no_warnings": True, "skip_download": True,
-                    "extract_flat": True, "playlistend": 30}
+                    "extract_flat": True, "playlistend": 200}
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(f"https://www.youtube.com{handle}/videos", download=False)
-            entries = [e for e in ((info or {}).get("entries") or []) if e and e.get("id") and "/shorts/" not in (e.get("url") or "")]
+            entries = [e for e in ((info or {}).get("entries") or [])
+                       if e and e.get("id") and "/shorts/" not in (e.get("url") or "")]
             if entries:
                 best = max(entries, key=lambda e: e.get("view_count") or 0)
                 if re.fullmatch(r"[A-Za-z0-9_-]{11}", best["id"]):
@@ -162,11 +189,6 @@ def _channel_popular_video_url(query: str) -> str | None:
                     return f"https://www.youtube.com/watch?v={best['id']}"
         except Exception:
             pass
-        r2 = requests.get(f"https://www.youtube.com{handle}/videos?view=0&sort=p",
-                          headers=HEADERS, timeout=10)
-        vm = re.search(r'"videoId":"([A-Za-z0-9_-]{11})"', r2.text)
-        if vm:
-            return f"https://www.youtube.com/watch?v={vm.group(1)}"
     except Exception as e:
         print(f"[YouTube] channel-popular lookup failed: {e}")
     return None
@@ -255,7 +277,7 @@ def resolve_watch_url(query_or_url: str) -> str | None:
         hit = _channel_latest_video_url(text)
         if hit:
             return hit
-    if _POPULAR_WORDS.search(text) and _CHANNEL_WORDS.search(text):
+    if _POPULAR_WORDS.search(text):
         hit = _channel_popular_video_url(text)
         if hit:
             return hit
@@ -271,11 +293,17 @@ def open_in_browser(url: str, browser: str | None = None) -> str:
         target = (browser or "chrome").lower().strip()
         if _mc.available() and _mc.app_name(target) and _mc.is_running(target):
             try:
+                # If Chrome already has a window open, reuse its active tab when
+                # on YouTube (or empty/newtab) instead of piling up extra tabs.
                 cur = _mc.active_url(target)
-                if "youtube.com" in cur or "youtu.be" in cur:
-                    return _mc.navigate(target, url)
+                if ("youtube.com" in cur or "youtu.be" in cur
+                        or not cur or cur.startswith(("chrome://newtab", "about:blank"))):
+                    res = _mc.navigate(target, url)
+                    _mc.arm_auto_ad_skip(target, boost_seconds=35.0)
+                    return res
             except Exception:
                 pass
+        _mc.arm_auto_ad_skip(target, boost_seconds=35.0)
     except Exception:
         pass
     try:
@@ -695,9 +723,11 @@ def youtube_video(
 TOOL = {
     "name": "youtube_video",
     "description": (
-        "Controls YouTube in the user's web browser. USE THIS (action='play') "
-        "whenever the user asks to play / open / watch something ON YOUTUBE or "
-        "in Chrome / the browser — e.g. 'YouTube-e giye MrBeast er video play "
+        "Controls YouTube in the user's web browser. USE action='play' ONLY "
+        "when the user explicitly asks to PLAY / WATCH a video on YouTube "
+        "(NEVER use action='play' when the user only says 'search for X' / 'সার্চ করো' — "
+        "use browser_control(action='search', engine='youtube') for search-only!). "
+        "Examples for play: 'YouTube-e giye MrBeast er video play "
         "koro', 'open YouTube and play lofi music', 'play this video in "
         "Chrome'. It finds the video and opens its watch page directly, which "
         "starts playing by itself: ONE call does the whole job. Do NOT use "

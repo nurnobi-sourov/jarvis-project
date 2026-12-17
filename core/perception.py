@@ -175,11 +175,15 @@ def _gemini_vision(image_bytes: bytes, mime: str, *,
             print(f"[Perception] part construction failed: {e}")
             return None
     try:
-        return _gem.call(
+        resp = _gem.call(
             [prompt, part],
             tier=tier or getattr(_gem, "SMART", None) or "smart",
             timeout_ms=timeout_ms,
         )
+        if resp is None:
+            return None
+        txt = getattr(resp, "text", resp)
+        return str(txt) if txt is not None else None
     except Exception as e:
         print(f"[Perception] gemini vision call failed: {e}")
         return None
@@ -244,8 +248,9 @@ def analyze_image(image_bytes: bytes, mime: str, *,
             return Observation(mode="ocr", source="fallback",
                                error="no OCR backend reachable",
                                bytes_hash=bytes_hash)
+        raw_text = str(getattr(raw, "text", raw) or "")
         return Observation(mode="ocr", source="gemini",
-                           text=raw.strip(), confidence=0.75,
+                           text=raw_text.strip(), confidence=0.75,
                            bytes_hash=bytes_hash)
 
     # Describe / objects / ui / answer / auto — all via Gemini vision.
@@ -259,20 +264,21 @@ def analyze_image(image_bytes: bytes, mime: str, *,
         return Observation(mode=mode, source="fallback",
                            error="vision backend unreachable",
                            bytes_hash=bytes_hash)
+    raw_text = str(getattr(raw, "text", raw) or "")
 
     if mode == "objects":
-        objs, scene = _parse_objects_output(raw)
+        objs, scene = _parse_objects_output(raw_text)
         return Observation(mode=mode, source="gemini",
                            objects=objs, caption=scene,
                            confidence=0.75,
                            bytes_hash=bytes_hash)
     if mode == "answer":
         return Observation(mode=mode, source="gemini",
-                           answer=raw.strip(), confidence=0.75,
+                           answer=raw_text.strip(), confidence=0.75,
                            bytes_hash=bytes_hash)
     # describe / ui / auto all collapse into a caption string.
     return Observation(mode=mode, source="gemini",
-                       caption=raw.strip(), confidence=0.75,
+                       caption=raw_text.strip(), confidence=0.75,
                        bytes_hash=bytes_hash)
 
 

@@ -54,7 +54,8 @@ _LVL1_READ_ONLY = frozenset({
     "browser_control.list_browsers", "browser_control.screenshot",
     "browser_control.get_prefs", "browser_control.find",
     "browser_control.go_to", "browser_control.search",
-    "browser_control.scroll", "browser_control.back",
+    "browser_control.scroll", "browser_control.auto_scroll",
+    "browser_control.stop_scroll", "browser_control.back",
     "browser_control.forward", "browser_control.reload",
     "browser_control.new_tab", "browser_control.next_tab",
     "browser_control.prev_tab", "browser_control.switch_tab",
@@ -67,7 +68,9 @@ _LVL1_READ_ONLY = frozenset({
     "browser_control.coord_click", "browser_control.find_close",
     "browser_control.seek_video", "browser_control.skip_video",
     "browser_control.video_seek", "browser_control.video_control", "browser_control.skip_ad",
-    "computer_control", "video_player",
+    "browser_control.click_video", "browser_control.open_profile",
+    "browser_control.switch_profile", "browser_control.list_profiles",
+    "browser_autopilot", "computer_control", "video_player",
 })
 
 _LVL3_IRREVERSIBLE = frozenset({

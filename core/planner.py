@@ -40,9 +40,13 @@ Rules:
      with smaller id.
   4. Prefer parallelism where it is safe — leave deps empty when steps do
      not read each other's output.
-  5. For browser work, start with action=\"get_state\" if the current browser
-     state matters. Never call open_app for websites — use browser_control
-     go_to instead.
+  5. For interactive multi-step web UI workflows inside an ALREADY OPEN web app
+     (Meta Ads Manager, account switchers, dropdowns, campaign setup, dashboards,
+     complex forms), use a SINGLE step with tool \"browser_autopilot\" and args
+     {{\"action\": \"run\", \"goal\": \"<exact user goal>\", \"browser\": \"chrome\"}}!
+     NEVER navigate away from the user's open web app (for example, if Chrome is
+     already on adsmanager.facebook.com, NEVER go_to admanager.google.com!).
+     Never call open_app for websites — use browser_control go_to instead.
   6. Keep it short. Do not plan verifications of verifications. If a step's
      outcome is self-evident (e.g. closing a tab), omit verify.
   7. If the goal is a single request that fits one tool call, return a
@@ -69,21 +73,45 @@ No prose. No markdown fences. No commentary.
 
 
 def _describe_catalogue(declarations: Iterable[dict | Any]) -> str:
-    """Render the tool catalogue as a short string the planner can scan.
-    Mirrors the one-line format used elsewhere so it stays cache-friendly."""
+    """Render the tool catalogue as a short string the planner can scan,
+    including parameter names so the planner never invents fake args."""
     lines: list[str] = []
     for d in declarations or ():
         try:
             name = d.get("name") if isinstance(d, dict) else getattr(d, "name", None)
             desc = (d.get("description") if isinstance(d, dict)
                     else getattr(d, "description", "")) or ""
+            params = (d.get("parameters") if isinstance(d, dict)
+                      else getattr(d, "parameters", None))
+            props = {}
+            if isinstance(params, dict):
+                props = params.get("properties") or {}
+            elif params is not None:
+                props = getattr(params, "properties", None) or {}
+            arg_keys = ", ".join(list(props.keys())[:10]) if isinstance(props, dict) else ""
         except Exception:
             continue
         if not name:
             continue
         desc = " ".join(str(desc).split())
-        lines.append(f"- {name}: {desc[:160]}")
+        arg_tag = f" [args: {arg_keys}]" if arg_keys else ""
+        lines.append(f"- {name}{arg_tag}: {desc[:180]}")
     return "\n".join(lines)
+
+
+def _live_browser_context() -> str:
+    """Snapshot the user's currently open Chrome tab so the planner never
+    blindly overwrites an open web app like Facebook Ads Manager."""
+    try:
+        from actions import _mac_chrome as _mc
+        if _mc.available() and _mc.is_running("chrome"):
+            url = _mc.active_url("chrome") or ""
+            title = _mc.active_title("chrome") or ""
+            if url:
+                return f"LIVE BROWSER STATE: Chrome is ALREADY open on {url} (title: {title[:90]}). Stay on this site unless the goal explicitly asks for a different URL.\n\n"
+    except Exception:
+        pass
+    return ""
 
 
 class PlanError(RuntimeError):
@@ -145,8 +173,10 @@ def plan_goal(goal: str,
 
     system = _SYSTEM_PROMPT.format(max_steps=_MAX_STEPS)
     catalogue = _describe_catalogue(declarations)
+    browser_ctx = _live_browser_context()
     user = (
         f"TOOL CATALOGUE:\n{catalogue}\n\n"
+        f"{browser_ctx}"
         f"GOAL: {goal}\n\n"
         "Return only the JSON object."
     )

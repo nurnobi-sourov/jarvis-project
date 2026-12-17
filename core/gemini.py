@@ -79,9 +79,10 @@ else:
 _KEY_FILE = _BASE / "config" / "api_keys.json"
 
 # Ladders, tried left to right. Change a model HERE and the whole app follows.
-FAST = "fast"      # short classification, extraction, one-line decisions
-SMART = "smart"    # reasoning, generation, long documents, images
-SEARCH = "search"  # grounded search — REST only, see below
+FAST = "fast"              # short classification, extraction, one-line decisions
+SMART = "smart"            # reasoning, generation, long documents, images
+VISION_AGENT = "vision_agent"  # fast multimodal GUI reasoning (REST first, LIVE fallback)
+SEARCH = "search"          # grounded search — REST only, see below
 
 # A rung that means "ask the Live model instead", through a short throwaway
 # session rather than the REST text API.
@@ -138,6 +139,12 @@ _LADDERS = {
             "gemini-2.5-flash-lite", "gemini-3.5-flash-lite",
             "gemini-3.1-flash-lite",
             "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-flash-latest"),
+    # Multimodal web/GUI operator brain: fast proven REST vision models lead
+    # (~0.6-0.8s/step, crisp spatial & checklist reasoning) with LIVE right
+    # behind them if REST text quota is exhausted.
+    VISION_AGENT: ("gemini-2.5-flash", "gemini-2.5-flash-lite",
+                   "gemini-3.1-flash-lite", "gemini-flash-lite-latest",
+                   LIVE, "gemini-3.5-flash", "gemini-3.5-flash-lite"),
     # Grounded search needs response.candidates[...].grounding_metadata, which a
     # Live turn does not produce. REST only, and it says so rather than silently
     # returning an answer with no sources behind it.

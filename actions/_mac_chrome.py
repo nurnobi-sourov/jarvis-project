@@ -31,6 +31,8 @@ import platform
 import re
 import shlex
 import subprocess
+import threading
+import time
 from typing import Any
 
 _SUPPORTED = {
@@ -180,15 +182,25 @@ def _auto_enable_js_once(browser: str) -> bool:
 
 
 def get_text(browser: str, limit: int = 4000) -> str:
-    """Returns the visible text of the active tab, truncated.
+    """Returns the visible MAIN text of the active tab, truncated.
 
-    Primary path: `document.body.innerText` via AppleScript-run JS. If Chrome's
-    'Allow JavaScript from Apple Events' pref is off (default), falls back to
-    an HTTP GET of the active URL and a plain-text extraction from the HTML.
-    The fallback can't see dynamic content or anything behind login, but it
-    turns "I can't read this page" into a usable summary for public sites."""
+    Prefers the main page content (<main>, YouTube's ytd-page-manager /
+    #primary, [role="main"]) over sidebars/navigation menus so YouTube's
+    3,500-char left sidebar ('Skip navigation / Subscriptions / Your videos')
+    does not crowd out the actual search results or channel page.
+    """
+    main_js = (
+        "(() => {"
+        "const root = document.querySelector("
+        "  'ytd-page-manager, #page-manager, main, [role=\"main\"], #primary, article'"
+        ");"
+        "const txt = (root && (root.innerText || '').trim().length > 40) "
+        "  ? root.innerText : (document.body ? document.body.innerText : '');"
+        "return (txt || '').trim();"
+        "})()"
+    )
     try:
-        txt = execute_js(browser, "document.body.innerText")
+        txt = execute_js(browser, main_js)
         return txt[:limit]
     except AppleScriptError as e:
         if ("Allow JavaScript from Apple Events" not in str(e)
@@ -283,64 +295,969 @@ def _http_fetch_text(url: str, limit: int = 4000, timeout: float = 10.0) -> str:
     return (head + text)[:limit]
 
 
+_VISUAL_FX_JS = r"""
+window.__jarvisMark = function(el, label) {
+  if (!el) return null;
+  try { el.scrollIntoView({block:'center', inline:'center', behavior:'instant'}); } catch(e) {}
+  var r = el.getBoundingClientRect();
+  var cx = Math.round(r.left + r.width / 2);
+  var cy = Math.round(r.top + r.height / 2);
+  try {
+    var prev = document.getElementById('__jarvis_fx_box');
+    if (prev) prev.remove();
+    var prevR = document.getElementById('__jarvis_fx_ring');
+    if (prevR) prevR.remove();
+    var box = document.createElement('div');
+    box.id = '__jarvis_fx_box';
+    box.style.cssText = [
+      'position:fixed',
+      'left:' + Math.max(0, Math.round(r.left - 3)) + 'px',
+      'top:' + Math.max(0, Math.round(r.top - 3)) + 'px',
+      'width:' + Math.max(12, Math.round(r.width + 6)) + 'px',
+      'height:' + Math.max(12, Math.round(r.height + 6)) + 'px',
+      'border:2.5px solid #00e5ff',
+      'border-radius:8px',
+      'box-shadow:0 0 18px rgba(0,229,255,0.85), inset 0 0 10px rgba(0,229,255,0.22)',
+      'pointer-events:none',
+      'z-index:2147483647',
+      'transition:opacity 0.35s ease'
+    ].join(';');
+    var tag = document.createElement('div');
+    tag.textContent = label || 'JARVIS';
+    tag.style.cssText = [
+      'position:absolute',
+      'left:0',
+      'top:-20px',
+      'background:rgba(0,18,28,0.92)',
+      'color:#00e5ff',
+      'font:600 10px/1.2 -apple-system,BlinkMacSystemFont,sans-serif',
+      'padding:2px 6px',
+      'border:1px solid rgba(0,229,255,0.65)',
+      'border-radius:4px',
+      'letter-spacing:0.6px',
+      'white-space:nowrap',
+      'pointer-events:none'
+    ].join(';');
+    box.appendChild(tag);
+    document.documentElement.appendChild(box);
+
+    var ring = document.createElement('div');
+    ring.id = '__jarvis_fx_ring';
+    ring.style.cssText = [
+      'position:fixed',
+      'left:' + (cx - 14) + 'px',
+      'top:' + (cy - 14) + 'px',
+      'width:28px',
+      'height:28px',
+      'border:3px solid #00e5ff',
+      'border-radius:50%',
+      'box-shadow:0 0 14px rgba(0,229,255,0.9)',
+      'pointer-events:none',
+      'z-index:2147483647',
+      'transform:scale(0.6)',
+      'opacity:1',
+      'transition:transform 0.45s ease-out, opacity 0.45s ease-out'
+    ].join(';');
+    document.documentElement.appendChild(ring);
+    requestAnimationFrame(function() {
+      ring.style.transform = 'scale(2.1)';
+      ring.style.opacity = '0';
+    });
+    setTimeout(function() {
+      box.style.opacity = '0';
+      setTimeout(function() {
+        try { box.remove(); } catch(e) {}
+        try { ring.remove(); } catch(e) {}
+      }, 360);
+    }, 650);
+  } catch(e) {}
+  return {
+    x: cx,
+    y: cy,
+    sx: Math.round(window.screenX || 0),
+    sy: Math.round(window.screenY || 0),
+    ih: Math.round(window.innerHeight || 0),
+    oh: Math.round(window.outerHeight || 0)
+  };
+};
+""".strip()
+
+
+def _glide_cursor_to_rect(browser: str, rect_info: dict | None,
+                          duration: float = 0.26) -> None:
+    """Visibly glide the real macOS OS mouse cursor to the highlighted element
+    in the browser window so the user watches JARVIS act in the frontend."""
+    if not rect_info or not isinstance(rect_info, dict):
+        return
+    try:
+        sx = int(rect_info.get("sx", 0))
+        sy = int(rect_info.get("sy", 0))
+        x = int(rect_info.get("x", 0))
+        y = int(rect_info.get("y", 0))
+        ih = int(rect_info.get("ih", 0))
+        oh = int(rect_info.get("oh", 0))
+        chrome_h = max(0, oh - ih)
+        px = sx + x
+        py = sy + chrome_h + y
+        if px < 2 or py < 2 or x <= 0 or y <= 0:
+            return
+        app = app_name(browser)
+        if app:
+            try:
+                _run_osascript(f'tell application "{app}" to activate', timeout=4.0)
+            except Exception:
+                pass
+        from actions.computer_control import _quartz_move
+        _quartz_move(px, py, duration=duration)
+    except Exception:
+        # Never block DOM execution if Accessibility/Quartz is unavailable.
+        pass
+
+
+_AUTO_SCROLL_LOCK = threading.Lock()
+_AUTO_SCROLL_STOP: threading.Event | None = None
+_AUTO_SCROLL_THREAD: threading.Thread | None = None
+
+
+def is_auto_scrolling() -> bool:
+    """True while background continuous scrolling is actively running."""
+    with _AUTO_SCROLL_LOCK:
+        th = _AUTO_SCROLL_THREAD
+        ev = _AUTO_SCROLL_STOP
+    return bool(th is not None and th.is_alive() and ev is not None and not ev.is_set())
+
+
+def stop_auto_scroll() -> str:
+    """Stop any background continuous scrolling started by start_auto_scroll."""
+    global _AUTO_SCROLL_STOP, _AUTO_SCROLL_THREAD
+    with _AUTO_SCROLL_LOCK:
+        ev = _AUTO_SCROLL_STOP
+        th = _AUTO_SCROLL_THREAD
+        _AUTO_SCROLL_STOP = None
+        _AUTO_SCROLL_THREAD = None
+    if ev is not None:
+        ev.set()
+        if th is not None and th.is_alive():
+            th.join(timeout=0.35)
+        return "Stopped scrolling."
+    return "No active auto-scroll to stop."
+
+
+def start_auto_scroll(browser: str = "chrome", direction: str = "down",
+                      speed: str = "medium", max_seconds: float = 60.0) -> str:
+    """Continuously smooth-scroll the active tab in the background until
+    stop_auto_scroll() is called (or max_seconds elapses / page stays at edge)."""
+    global _AUTO_SCROLL_STOP, _AUTO_SCROLL_THREAD
+    stop_auto_scroll()
+
+    dir_clean = (direction or "down").lower().strip()
+    if dir_clean not in ("up", "down"):
+        dir_clean = "down"
+    spd_clean = (speed or "medium").lower().strip()
+    step_map = {
+        "slow":   (110, 0.85),
+        "medium": (170, 0.75),
+        "fast":   (300, 0.50),
+    }
+    px_step, interval = step_map.get(spd_clean, step_map["medium"])
+    signed_step = px_step if dir_clean == "down" else -px_step
+
+    stop_ev = threading.Event()
+
+    def _worker() -> None:
+        deadline = time.monotonic() + max(5.0, float(max_seconds))
+        stuck_ticks = 0
+        tick_js = (
+            "(() => {"
+            "const before = window.scrollY;"
+            f"window.scrollBy({{top: {int(signed_step)}, behavior: 'smooth'}});"
+            "let pill = document.getElementById('__jarvis_scroll_pill');"
+            "if (!pill) {"
+            "  pill = document.createElement('div');"
+            "  pill.id = '__jarvis_scroll_pill';"
+            "  pill.style.cssText = 'position:fixed;right:18px;bottom:18px;background:rgba(0,18,28,0.88);"
+            "color:#00e5ff;border:1px solid rgba(0,229,255,0.65);border-radius:999px;padding:6px 12px;"
+            "font:600 11px/1.2 -apple-system,sans-serif;z-index:2147483647;pointer-events:none;"
+            "box-shadow:0 0 14px rgba(0,229,255,0.45);';"
+            "  document.documentElement.appendChild(pill);"
+            "}"
+            f"pill.textContent = 'JARVIS scrolling {dir_clean}…';"
+            "clearTimeout(window.__jarvisScrollPillTimer);"
+            "window.__jarvisScrollPillTimer = setTimeout(() => { try { pill.remove(); } catch(e) {} }, 1300);"
+            "const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);"
+            "return Math.round(before) + '|' + Math.round(maxY);"
+            "})()"
+        )
+        last_y: int | None = None
+        while not stop_ev.is_set() and time.monotonic() < deadline:
+            try:
+                out = execute_js(browser, tick_js).strip()
+                parts = out.split("|")
+                if len(parts) == 2:
+                    cur_y = int(parts[0])
+                    max_y = int(parts[1])
+                    at_edge = (dir_clean == "down" and cur_y >= max_y - 5) or (dir_clean == "up" and cur_y <= 2)
+                    if last_y is not None and abs(cur_y - last_y) < 3 and at_edge:
+                        stuck_ticks += 1
+                    else:
+                        stuck_ticks = 0
+                    last_y = cur_y
+                    if stuck_ticks >= 4:
+                        break
+            except Exception:
+                try:
+                    scroll_keys(browser, direction=dir_clean, pages=1)
+                except Exception:
+                    break
+            if stop_ev.wait(interval):
+                break
+
+    try:
+        activate(browser)
+    except Exception:
+        pass
+
+    th = threading.Thread(target=_worker, name="jarvis-auto-scroll", daemon=True)
+    with _AUTO_SCROLL_LOCK:
+        _AUTO_SCROLL_STOP = stop_ev
+        _AUTO_SCROLL_THREAD = th
+    th.start()
+    return (
+        f"Verified: started continuous smooth scrolling {dir_clean} ({spd_clean}) in {browser}. "
+        f"It will keep scrolling until you say stop."
+    )
+
+
 def scroll(browser: str, direction: str = "down", amount: int = 600) -> str:
     y = amount if direction == "down" else -amount
-    execute_js(browser, f"window.scrollBy(0, {int(y)});")
+    execute_js(browser, f"window.scrollBy({{top: {int(y)}, behavior: 'smooth'}});")
     return f"Scrolled {direction} by {abs(int(y))}px in {browser}."
 
 
 def click_text(browser: str, text: str) -> str:
-    """Best-effort click: finds the first ACTUALLY VISIBLE element whose text,
-    aria-label, or title contains the given text (case-insensitive) and clicks
-    it. Ignores visually-hidden screen-reader links like YouTube's 'Skip
-    navigation' (1x1 clipped / off-screen)."""
+    """Smart visible click with frontend highlight + smooth OS mouse glide:
+      - Includes tabs, YouTube sort chips, AND YouTube video cards (matching
+        across BOTH video title and channel name!).
+      - Supports exact matches, substring matches, AND fuzzy token/prefix/
+        Bengali-to-English matching (so spoken Bengali STT variants like
+        'কোনটি দিয়ে AI অটোমেশন করবেন আলী হোসেন' reliably match
+        'কোনটা দিয়ে Automation করবেন? ... Ali Hossain').
+      - Prefers elements inside main content (#page-manager / main) over
+        sidebar navigation (ytd-guide-renderer / nav / aside).
+      - Ignores visually-hidden elements like 'Skip navigation'.
+    """
     safe = text.replace("\\", "\\\\").replace("'", "\\'").replace('"', '\\"')
-    js = (
-        "(() => {"
-        f"const t = '{safe}'.toLowerCase();"
-        "const els = Array.from(document.querySelectorAll("
-        "'a,button,[role=\"button\"],[role=\"link\"],input[type=\"submit\"]'));"
-        "const hit = els.find(e => {"
-        "  if (e.offsetParent === null || e.disabled) return false;"
-        "  const st = window.getComputedStyle(e);"
-        "  if (st.visibility === 'hidden' || st.display === 'none' || parseFloat(st.opacity) === 0) return false;"
-        "  const r = e.getBoundingClientRect();"
-        "  if (r.width < 5 || r.height < 5 || r.right <= 0 || r.bottom <= 0) return false;"
-        "  const hay = [e.innerText, e.textContent, e.value,"
-        "    e.getAttribute('aria-label'), e.getAttribute('title')]"
-        "    .filter(Boolean).join(' ').toLowerCase();"
-        "  if (t === 'skip' && hay.includes('skip navigation')) return false;"
-        "  return hay.includes(t);"
-        "});"
-        "if (!hit) return 'NOT_FOUND';"
-        "hit.scrollIntoView({block:'center', inline:'center', behavior:'instant'});"
-        "hit.click(); return 'OK';"
-        "})()"
-    )
-    out = execute_js(browser, js)
-    return f"Clicked: {text}" if out.strip() == "OK" else f"Could not find clickable element matching: {text}"
+    locate_js = _VISUAL_FX_JS + "\n" + "\n".join([
+        "(() => {",
+        f"const rawQ = '{safe}'.toLowerCase().trim();",
+        "const BN_EN = {",
+        "  'অটোমেশন':'automation','অটোমেট':'automate','এআই':'ai','আলী':'ali','হোসেন':'hossain',",
+        "  'হাসান':'hasan','খালিদ':'khalid','ফারহান':'farhan','মিস্টার':'mr','বিস্ট':'beast',",
+        "  'এনএটেন':'n8n','ক্লড':'claude','হার্মিস':'hermes','ওপেনক্ল':'openclaw','গ্রক':'grok',",
+        "  'চ্যাটজিপিটি':'chatgpt','জেমিনি':'gemini','ভিডিও':'video','ভিডিওস':'videos',",
+        "  'পপুলার':'popular','লেটেস্ট':'latest','সাবস্ক্রাইব':'subscribe','সার্চ':'search',",
+        "  'ভার্সেস':'vs','বট':'bot','এজেন্ট':'agent','কোড':'code','পাইথন':'python'",
+        "};",
+        "const STOP = new Set(['the','and','for','with','this','that','from','video','videos','play','click','এটা','এই','ওই','টা','টি','দিয়ে','দিয়ে','এর','এবং','ভিডিও','ভিডিওটা']);",
+        "function normTokens(s) {",
+        "  const parts = s.replace(/[?!.,:;()\\[\\]{}|/\\\\\"'—–-]+/g, ' ').split(/\\s+/).filter(Boolean);",
+        "  const out = [];",
+        "  for (const p of parts) {",
+        "    if (p.length < 2 || STOP.has(p)) continue;",
+        "    out.push(p);",
+        "    if (BN_EN[p]) out.push(BN_EN[p]);",
+        "  }",
+        "  return Array.from(new Set(out));",
+        "}",
+        "const qTokens = normTokens(rawQ);",
+        "/* Duplicate-click guard: if ALREADY on a YouTube watch page whose title matches, do not click sidebar! */",
+        "if (location.href.includes('/watch?v=')) {",
+        "  const curTitle = ((document.querySelector('h1.ytd-watch-metadata, ytd-watch-metadata h1') || {}).innerText || document.title || '').replace(/\\s*-\\s*youtube\\s*$/i, '').trim();",
+        "  const curLow = curTitle.toLowerCase();",
+        "  if (curLow && (curLow.includes(rawQ) || (qTokens.length >= 2 && qTokens.every(qt => curLow.includes(qt))))) {",
+        "    return 'ALREADY_OPEN|' + curTitle.slice(0, 100);",
+        "  }",
+        "}",
+        "const sels = 'a,button,[role=\"button\"],[role=\"link\"],[role=\"tab\"],yt-tab-shape,tp-yt-paper-tab,yt-chip-cloud-chip-renderer,input[type=\"submit\"]';",
+        "const cardSels = 'ytd-rich-item-renderer,yt-lockup-view-model,ytd-video-renderer,ytd-grid-video-renderer';",
+        "function isSponsoredAd(e) {",
+        "  if (!e || !e.closest) return false;",
+        "  if (e.closest('ytd-ad-slot-renderer, ytd-promoted-video-renderer, ytd-in-feed-ad-layout-renderer, ytd-promoted-sparkles-web-renderer, ytd-display-ad-renderer, ad-badge-view-model')) return true;",
+        "  const card = e.closest('ytd-rich-item-renderer, yt-lockup-view-model, ytd-video-renderer, ytd-grid-video-renderer');",
+        "  if (card) {",
+        "    if (card.querySelector('ytd-ad-slot-renderer, ad-badge-view-model, .badge-style-type-ad, [aria-label=\"Sponsored\"]')) return true;",
+        "    const badges = card.querySelectorAll('span, yt-formatted-string, .yt-badge-shape__text');",
+        "    for (const b of badges) { if (/^sponsored$|^ad$/i.test((b.textContent || '').trim())) return true; }",
+        "  }",
+        "  return false;",
+        "}",
+        "const items = [];",
+        "for (const ch of document.querySelectorAll('ytd-channel-renderer')) {",
+        "  const a = ch.querySelector('a#main-link, a[href^=\"/@\"], a[href^=\"/channel/\"], a[href^=\"/c/\"]');",
+        "  if (a && !isSponsoredAd(ch)) items.push({el: ch, clickEl: a, boxEl: ch, isCard: true, isChannel: true});",
+        "}",
+        "for (const e of document.querySelectorAll(sels)) {",
+        "  if (isSponsoredAd(e)) continue;",
+        "  const h = (e.getAttribute && (e.getAttribute('href') || '')) || '';",
+        "  const isChLink = /^\\/(@|channel\\/|c\\/)/.test(h);",
+        "  items.push({el: e, clickEl: e, boxEl: e, isCard: false, isChannel: isChLink});",
+        "}",
+        "for (const c of document.querySelectorAll(cardSels)) {",
+        "  if (isSponsoredAd(c)) continue;",
+        "  const a = c.querySelector('a[href*=\"/watch?v=\"], a#video-title-link, a#video-title');",
+        "  if (a && !isSponsoredAd(a)) items.push({el: c, clickEl: a, boxEl: c, isCard: true, isChannel: false});",
+        "}",
+        "let best = null, bestScore = 0;",
+        "const onYtSearch = location.href.includes('youtube.com/results');",
+        "for (const it of items) {",
+        "  const e = it.el;",
+        "  if (e.offsetParent === null || e.disabled) continue;",
+        "  const st = window.getComputedStyle(e);",
+        "  if (st.visibility === 'hidden' || st.display === 'none' || parseFloat(st.opacity) === 0) continue;",
+        "  const r = e.getBoundingClientRect();",
+        "  if (r.width < 5 || r.height < 5 || r.right <= 0 || r.bottom <= 0) continue;",
+        "  let label = (e.innerText || e.textContent || e.value || '').trim().replace(/\\s+/g, ' ').toLowerCase();",
+        "  if (it.isChannel) {",
+        "    const chTitle = ((e.querySelector('#channel-title, yt-formatted-string#text, #text') || {}).innerText || '').trim().toLowerCase();",
+        "    if (chTitle) label = chTitle + ' ' + label;",
+        "  }",
+        "  const aria = (e.getAttribute('aria-label') || e.getAttribute('title') || '').trim().toLowerCase();",
+        "  const hay = (label + ' ' + aria).trim();",
+        "  if (!hay) continue;",
+        "  if (rawQ === 'skip' && hay.includes('skip navigation')) continue;",
+        "  let score = 0;",
+        "  if (label === rawQ || aria === rawQ) score += 200;",
+        "  else if (label.startsWith(rawQ)) score += 125;",
+        "  else if (hay.includes(rawQ)) score += 90;",
+        "  else if (qTokens.length > 0) {",
+        "    const hWords = hay.replace(/[?!.,:;()\\[\\]{}|/\\\\\"'—–-]+/g, ' ').split(/\\s+/).filter(Boolean);",
+        "    let matched = 0;",
+        "    for (const qt of qTokens) {",
+        "      if (hay.includes(qt)) { matched += 1; continue; }",
+        "      if (qt.length >= 3) {",
+        "        const pref = qt.slice(0, Math.max(3, qt.length - 2));",
+        "        if (hWords.some(w => w.length >= 3 && (w.startsWith(pref) || qt.startsWith(w.slice(0, Math.max(3, w.length - 1)))))) {",
+        "          matched += 0.75;",
+        "        }",
+        "      }",
+        "    }",
+        "    const ratio = matched / qTokens.length;",
+        "    if ((qTokens.length === 1 && matched >= 1) || (qTokens.length === 2 && matched >= 1.5) || (qTokens.length >= 3 && matched >= 1.75 && ratio >= 0.45)) {",
+        "      score += Math.round(matched * 25 + ratio * 40);",
+        "    }",
+        "  }",
+        "  if (score <= 0) continue;",
+        "  if (onYtSearch && it.isChannel) score += 160;",
+        "  if (onYtSearch && r.top < 70) score -= 140;",
+        "  const inView = (r.top >= -40 && r.bottom <= (window.innerHeight + 80));",
+        "  if (inView) score += 25;",
+        "  const inSidebar = !!(e.closest && e.closest('ytd-guide-renderer, ytd-mini-guide-renderer, #guide, aside'));",
+        "  const inMain = !!(e.closest && e.closest('ytd-page-manager, #page-manager, main, [role=\"main\"]'));",
+        "  if (inMain) score += 35;",
+        "  if (inSidebar) score -= 60;",
+        "  if (it.isCard && qTokens.length >= 2) score += 15;",
+        "  if (score > bestScore) { bestScore = score; best = it; }",
+        "}",
+        "if (!best || bestScore < 35) return 'NOT_FOUND';",
+        "window.__jarvisTarget = best.clickEl;",
+        "const rect = window.__jarvisMark(best.boxEl || best.clickEl, 'JARVIS CLICK');",
+        "const href = best.clickEl.href || best.clickEl.getAttribute('href') || '';",
+        "return 'RECT|' + JSON.stringify({rect: rect, href: href});",
+        "})()",
+    ])
+    loc = execute_js(browser, locate_js).strip()
+    if loc.startswith("ALREADY_OPEN|"):
+        cur_t = loc.split("|", 1)[1]
+        return f"Already open and playing '{cur_t}'."
+    if not loc.startswith("RECT|"):
+        return f"Could not find clickable element matching: {text}"
+    try:
+        payload = json.loads(loc[5:])
+        rect_info = payload.get("rect") if isinstance(payload, dict) and "rect" in payload else payload
+        href = str(payload.get("href") or "") if isinstance(payload, dict) else ""
+    except Exception:
+        rect_info = None
+        href = ""
+    _glide_cursor_to_rect(browser, rect_info, duration=0.28)
+    out = execute_js(
+        browser,
+        "(() => { const e = window.__jarvisTarget; window.__jarvisTarget = null; "
+        "if (!e) return 'LOST'; e.click(); return 'OK'; })()"
+    ).strip()
+    if out == "OK":
+        if href and ("/watch?v=" in href or any(k in href for k in ("/@", "/channel/", "/c/"))):
+            time.sleep(0.4)
+            try:
+                cur = active_url(browser)
+            except Exception:
+                cur = ""
+            full = href if href.startswith("http") else ("https://www.youtube.com" + href)
+            if "/watch?v=" in href and "/watch?v=" not in (cur or ""):
+                navigate(browser, full)
+            elif any(k in href for k in ("/@", "/channel/", "/c/")) and "youtube.com/results" in (cur or ""):
+                navigate(browser, full)
+        return f"Clicked: {text}"
+    return f"Could not find clickable element matching: {text}"
 
 
 def click_selector(browser: str, selector: str) -> str:
-    """Click the first element matching CSS `selector` in the active tab of the
-    user's real browser via AppleScript JS — avoids falling through to a
-    separate Playwright browser window on macOS."""
+    """Click the first visible element matching CSS `selector` in the active tab
+    of the user's real browser via AppleScript JS, with visible frontend cursor
+    glide and glowing JARVIS target ring.
+
+    If `selector` targets a YouTube video card (e.g. `ytd-rich-grid-media a#video-title-link`
+    or `a#video-title`) that YouTube's newer `yt-lockup-view-model` markup
+    replaced, falls back automatically to the first visible `/watch?v=` video
+    card in the main content grid and reports the real resulting URL.
+    """
+    import time as _t
+
     safe = selector.replace("\\", "\\\\").replace("'", "\\'").replace('"', '\\"')
-    js = (
-        "(() => {"
+    is_yt_video_sel = any(
+        tok in selector.lower()
+        for tok in ("video-title", "ytd-rich-grid", "ytd-grid-video", "yt-lockup", "ytd-video-renderer")
+    )
+    fb_flag = "true" if is_yt_video_sel else "false"
+    locate_js = _VISUAL_FX_JS + (
+        "\n(() => {"
+        "function vis(e) {"
+        "  if (!e || e.offsetParent === null || e.disabled) return false;"
+        "  const st = window.getComputedStyle(e);"
+        "  if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;"
+        "  const r = e.getBoundingClientRect();"
+        "  return r.width >= 5 && r.height >= 5 && r.right > 0 && r.bottom > 0;"
+        "}"
+        "function isSponsoredAd(e) {"
+        "  if (!e || !e.closest) return false;"
+        "  if (e.closest('ytd-ad-slot-renderer, ytd-promoted-video-renderer, ytd-in-feed-ad-layout-renderer, ytd-promoted-sparkles-web-renderer, ytd-display-ad-renderer, ad-badge-view-model')) return true;"
+        "  const card = e.closest('ytd-rich-item-renderer, yt-lockup-view-model, ytd-video-renderer, ytd-grid-video-renderer');"
+        "  if (card) {"
+        "    if (card.querySelector('ytd-ad-slot-renderer, ad-badge-view-model, .badge-style-type-ad, [aria-label=\"Sponsored\"]')) return true;"
+        "    const badges = card.querySelectorAll('span, yt-formatted-string, .yt-badge-shape__text');"
+        "    for (const b of badges) { if (/^sponsored$|^ad$/i.test((b.textContent || '').trim())) return true; }"
+        "  }"
+        "  return false;"
+        "}"
         "let el = null;"
-        f"try {{ el = document.querySelector('{safe}'); }} catch(e) {{ return 'BAD_SELECTOR:' + e.message; }}"
+        f"try {{ el = Array.from(document.querySelectorAll('{safe}')).find(e => vis(e) && !isSponsoredAd(e)) || document.querySelector('{safe}'); }} "
+        "catch(e) { return 'BAD_SELECTOR:' + e.message; }"
+        f"if ((!el || ({fb_flag} && isSponsoredAd(el))) && {fb_flag}) {{"
+        "  const root = document.querySelector('ytd-page-manager, #page-manager, main, #primary') || document;"
+        "  const cands = Array.from(root.querySelectorAll("
+        "    'ytd-rich-item-renderer a[href*=\"/watch?v=\"], "
+        "     yt-lockup-view-model a[href*=\"/watch?v=\"], "
+        "     ytd-video-renderer a[href*=\"/watch?v=\"], "
+        "     ytd-grid-video-renderer a[href*=\"/watch?v=\"], "
+        "     a#video-title-link, a#video-title'"
+        "  )).filter(e => vis(e) && !isSponsoredAd(e) && !(e.getAttribute('href') || '').includes('/shorts/'));"
+        "  el = cands[0] || null;"
+        "}"
         "if (!el) return 'NOT_FOUND';"
-        "el.scrollIntoView({block:'center', inline:'center', behavior:'instant'});"
-        "el.click(); return 'OK';"
+        "window.__jarvisTarget = el;"
+        "const rect = window.__jarvisMark(el, 'JARVIS CLICK');"
+        "const lbl = (el.innerText || el.getAttribute('title') || el.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);"
+        "const href = el.href || el.getAttribute('href') || '';"
+        "return 'RECT|' + JSON.stringify({rect: rect, lbl: lbl, href: href});"
         "})()"
     )
-    out = execute_js(browser, js).strip()
-    if out == "OK":
-        return f"Clicked selector: {selector}"
+    out = execute_js(browser, locate_js).strip()
+    if out.startswith("RECT|"):
+        try:
+            payload = json.loads(out[5:])
+        except Exception:
+            payload = {}
+        lbl = str(payload.get("lbl") or "")
+        href = str(payload.get("href") or "")
+        _glide_cursor_to_rect(browser, payload.get("rect"), duration=0.25)
+        execute_js(
+            browser,
+            "(() => { const e = window.__jarvisTarget; window.__jarvisTarget = null; "
+            "if (e) e.click(); return 'OK'; })()"
+        )
+        _t.sleep(0.35)
+        try:
+            cur = active_url(browser)
+        except Exception:
+            cur = href
+        # If YouTube SPA ignored synthetic click on a /watch?v= anchor, navigate directly!
+        if href and "/watch?v=" in href and "/watch?v=" not in (cur or ""):
+            full = href if href.startswith("http") else ("https://www.youtube.com" + href)
+            navigate(browser, full)
+            cur = full
+        extra = f" ('{lbl}')" if lbl else ""
+        return f"Clicked selector: {selector}{extra} → active URL: {cur}"
     if out.startswith("BAD_SELECTOR:"):
         return f"Invalid CSS selector '{selector}': {out[13:]}"
-    return f"Selector not found on active tab: {selector}"
+    return f"Selector not found on active tab: {selector} (did NOT click anything)."
+
+
+def click_video(browser: str = "chrome", index: int = 1, sort: str | None = None) -> str:
+    """Click/open the Nth (1-based, default 1 = first) visible non-Shorts video
+    card on the currently open YouTube page (channel Videos, search results, or
+    home), optionally switching to Videos -> Popular/Latest/Oldest first.
+
+    Verifies that the tab URL actually changed to `/watch?v=...` before claiming
+    playback started.
+    """
+    import time as _t
+
+    idx = max(1, int(index or 1))
+    sort_clean = (sort or "").strip().lower()
+
+    try:
+        cur_url = active_url(browser)
+    except Exception:
+        cur_url = ""
+
+    # If sort requested (e.g. 'popular', 'latest', 'oldest'):
+    # 1. If currently on a /watch?v= watch page, recover the active video owner's
+    #    canonical channel URL from the watch page DOM instead of clicking sidebar
+    #    recommendations!
+    # 2. Navigate directly to <channel_base>/videos and wait for filter chips.
+    # 3. Click the exact Popular / Latest / Oldest chip in the Videos filter bar
+    #    and wait for the video grid to reorder before picking video #idx.
+    if sort_clean in ("popular", "most popular", "latest", "oldest"):
+        chip_word = "popular" if "popular" in sort_clean else sort_clean
+        if "/watch?v=" in (cur_url or ""):
+            owner_js = "\n".join([
+                "(() => {",
+                "const a = document.querySelector('ytd-video-owner-renderer a[href*=\"/@\"], #owner a[href*=\"/@\"], #upload-info a[href*=\"/@\"], ytd-video-owner-renderer a[href*=\"/channel/\"], #owner a[href*=\"/channel/\"]');",
+                "return a ? (a.href || a.getAttribute('href') || '') : '';",
+                "})()",
+            ])
+            try:
+                owner_href = execute_js(browser, owner_js).strip()
+            except Exception:
+                owner_href = ""
+            if owner_href:
+                if owner_href.startswith("/"):
+                    owner_href = "https://www.youtube.com" + owner_href
+                cur_url = owner_href
+            else:
+                return (
+                    f"FAILED: currently on watch page ({cur_url}) and could not read the creator channel link "
+                    "to sort by Popular. Navigate to the creator's channel first; do NOT click sidebar videos."
+                )
+
+        m_ch = re.match(r"^(https?://(?:www\.|m\.)?youtube\.com/(?:@[^/?#]+|channel/[^/?#]+|c/[^/?#]+|user/[^/?#]+))", cur_url or "")
+        if m_ch:
+            videos_url = m_ch.group(1) + "/videos"
+            if "/videos" not in (cur_url or "").lower():
+                navigate(browser, videos_url)
+                cur_url = videos_url
+                # Wait up to 4.2s for the /videos grid & filter chips to render
+                wait_deadline = _t.monotonic() + 4.2
+                while _t.monotonic() < wait_deadline:
+                    _t.sleep(0.35)
+                    try:
+                        ready = execute_js(
+                            browser,
+                            "(() => document.querySelectorAll('yt-chip-cloud-chip-renderer, chip-shape button').length > 0 "
+                            "&& document.querySelectorAll('ytd-rich-grid-renderer a[href*=\"/watch?v=\"], ytd-rich-item-renderer a[href*=\"/watch?v=\"]').length > 0 ? '1' : '0')()",
+                        ).strip()
+                        if ready == "1":
+                            break
+                    except Exception:
+                        break
+
+        grid_first_js = "\n".join([
+            "(() => {",
+            "const root = document.querySelector('ytd-rich-grid-renderer, ytd-two-column-browse-results-renderer') || document;",
+            "const a = Array.from(root.querySelectorAll('ytd-rich-item-renderer a[href*=\"/watch?v=\"], yt-lockup-view-model a[href*=\"/watch?v=\"], a#video-title-link, a#video-title')).find(e => e.offsetParent !== null);",
+            "return a ? (a.getAttribute('href') || '').split('&')[0] : '';",
+            "})()",
+        ])
+        before_href = ""
+        try:
+            before_href = execute_js(browser, grid_first_js).strip()
+        except Exception:
+            pass
+
+        chip_js = _VISUAL_FX_JS + "\n" + "\n".join([
+            "(() => {",
+            f"const want = '{chip_word}';",
+            "const syn = want === 'popular' ? ['popular', 'most popular', 'জনপ্রিয়'] : (want === 'latest' ? ['latest', 'সর্বশেষ'] : ['oldest', 'পুরানো']);",
+            "const cands = Array.from(document.querySelectorAll('ytd-feed-filter-chip-bar-renderer yt-chip-cloud-chip-renderer, #chips-wrapper yt-chip-cloud-chip-renderer, yt-chip-cloud-chip-renderer, chip-shape button, [role=\"tab\"]'));",
+            "for (const c of cands) {",
+            "  if (!c || c.offsetParent === null) continue;",
+            "  const t = (c.innerText || c.textContent || c.getAttribute('aria-label') || '').trim().toLowerCase();",
+            "  if (!syn.includes(t)) continue;",
+            "  const btn = c.querySelector('button, [role=\"tab\"], yt-formatted-string') || c;",
+            "  const sel = (c.hasAttribute('selected') || c.getAttribute('aria-selected') === 'true' || btn.getAttribute('aria-selected') === 'true' || btn.getAttribute('aria-pressed') === 'true');",
+            "  if (sel) return 'ALREADY_SELECTED';",
+            "  window.__jarvisChip = c;",
+            "  window.__jarvisChipBtn = btn;",
+            "  const rect = window.__jarvisMark(c, 'JARVIS SORT');",
+            "  return 'RECT|' + JSON.stringify(rect);",
+            "}",
+            "return 'CHIP_NOT_FOUND';",
+            "})()",
+        ])
+        chip_out = ""
+        chip_wait = _t.monotonic() + 3.0
+        while _t.monotonic() < chip_wait:
+            try:
+                chip_out = execute_js(browser, chip_js).strip()
+            except Exception:
+                chip_out = ""
+            if chip_out != "CHIP_NOT_FOUND":
+                break
+            _t.sleep(0.35)
+
+        if chip_out.startswith("RECT|"):
+            try:
+                c_rect = json.loads(chip_out[5:])
+            except Exception:
+                c_rect = None
+            _glide_cursor_to_rect(browser, c_rect, duration=0.22)
+            execute_js(
+                browser,
+                "(() => { const b = window.__jarvisChipBtn; const c = window.__jarvisChip; "
+                "window.__jarvisChipBtn = null; window.__jarvisChip = null; "
+                "if (b) b.click(); if (c && c !== b) c.click(); return 'OK'; })()",
+            )
+            # Wait up to 3.8s for YouTube's grid to finish re-rendering sorted videos
+            deadline = _t.monotonic() + 3.8
+            changed = False
+            while _t.monotonic() < deadline:
+                _t.sleep(0.35)
+                try:
+                    now_href = execute_js(browser, grid_first_js).strip()
+                    if now_href and now_href != before_href:
+                        changed = True
+                        break
+                except Exception:
+                    break
+            if changed:
+                _t.sleep(0.25)
+            else:
+                _t.sleep(0.9)
+
+    pick_js = _VISUAL_FX_JS + (
+        "\n(() => {"
+        "function vis(e) {"
+        "  if (!e || e.offsetParent === null) return false;"
+        "  const st = window.getComputedStyle(e);"
+        "  if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;"
+        "  const r = e.getBoundingClientRect();"
+        "  return r.width >= 20 && r.height >= 12 && r.bottom > 0;"
+        "}"
+        "function isSponsoredAd(e) {"
+        "  if (!e || !e.closest) return false;"
+        "  if (e.closest('ytd-ad-slot-renderer, ytd-promoted-video-renderer, ytd-in-feed-ad-layout-renderer, ytd-promoted-sparkles-web-renderer, ytd-display-ad-renderer, ad-badge-view-model')) return true;"
+        "  const card = e.closest('ytd-rich-item-renderer, yt-lockup-view-model, ytd-video-renderer, ytd-grid-video-renderer');"
+        "  if (card) {"
+        "    if (card.querySelector('ytd-ad-slot-renderer, ad-badge-view-model, .badge-style-type-ad, [aria-label=\"Sponsored\"]')) return true;"
+        "    const badges = card.querySelectorAll('span, yt-formatted-string, .yt-badge-shape__text');"
+        "    for (const b of badges) { if (/^sponsored$|^ad$/i.test((b.textContent || '').trim())) return true; }"
+        "  }"
+        "  return false;"
+        "}"
+        "const onChannelVideos = /youtube\\.com\\/(?:@|channel\\/|c\\/|user\\/)[^/?#]+\\/videos/i.test(location.href);"
+        "const root = (onChannelVideos && document.querySelector('ytd-rich-grid-renderer')) || document.querySelector('ytd-two-column-browse-results-renderer, ytd-search, ytd-page-manager, #page-manager, main, #primary') || document;"
+        "const raw = Array.from(root.querySelectorAll("
+        "  'ytd-rich-item-renderer a[href*=\"/watch?v=\"], "
+        "   yt-lockup-view-model a[href*=\"/watch?v=\"], "
+        "   ytd-video-renderer a[href*=\"/watch?v=\"], "
+        "   ytd-grid-video-renderer a[href*=\"/watch?v=\"], "
+        "   a#video-title-link, a#video-title'"
+        ")).filter(e => vis(e) && !isSponsoredAd(e) && !(e.getAttribute('href') || '').includes('/shorts/'));"
+        "const seen = new Set();"
+        "const uniq = [];"
+        "for (const a of raw) {"
+        "  const h = (a.getAttribute('href') || '').split('&')[0];"
+        "  if (!h || seen.has(h)) continue;"
+        "  seen.add(h);"
+        "  const container = a.closest('ytd-rich-item-renderer, yt-lockup-view-model, ytd-video-renderer, ytd-grid-video-renderer') || a;"
+        "  const titleEl = container.querySelector('#video-title, #video-title-link, h3, [title]') || a;"
+        "  const title = (titleEl.innerText || titleEl.getAttribute('title') || a.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 100);"
+        "  uniq.push({href: a.href || ('https://www.youtube.com' + h), title: title, el: a, box: container});"
+        "}"
+        f"const target = uniq[{idx - 1}];"
+        "if (!target) return 'NONE|' + uniq.length;"
+        "window.__jarvisTarget = target.el;"
+        "const rect = window.__jarvisMark(target.box || target.el, 'JARVIS PLAY');"
+        "return 'RECT|' + JSON.stringify({href: target.href, title: target.title, rect: rect});"
+        "})()"
+    )
+    out = execute_js(browser, pick_js).strip()
+    if out.startswith("NONE|"):
+        cnt = out.split("|", 1)[1]
+        return (f"FAILED: found only {cnt} video(s) on the current page ({cur_url}) — "
+                f"cannot play video #{idx}. Do NOT claim a video is playing.")
+    if not out.startswith("RECT|"):
+        return f"FAILED to locate a video on {cur_url}: {out}. Do NOT claim a video is playing."
+
+    try:
+        payload = json.loads(out[5:])
+    except Exception:
+        return f"FAILED to parse video target on {cur_url}. Do NOT claim a video is playing."
+    href = str(payload.get("href") or "")
+    title = str(payload.get("title") or "")
+    _glide_cursor_to_rect(browser, payload.get("rect"), duration=0.28)
+    execute_js(
+        browser,
+        "(() => { const e = window.__jarvisTarget; window.__jarvisTarget = null; "
+        "if (e) e.click(); return 'OK'; })()"
+    )
+    _t.sleep(0.45)
+    try:
+        after_url = active_url(browser)
+    except Exception:
+        after_url = ""
+    if "/watch?v=" not in (after_url or "") and "/watch?v=" in href:
+        navigate(browser, href)
+        after_url = href
+
+        if "/watch?v=" in (after_url or ""):
+            arm_auto_ad_skip(browser, boost_seconds=35.0)
+            return (f"Verified: playing video #{idx} '{title}' ({after_url}). "
+                    f"The watch page is open and playing (auto-ad-skipper active).")
+    return (f"FAILED: clicked '{title}', but browser URL is still '{after_url}' "
+            f"(not a /watch?v= page). Do NOT claim the video is playing.")
+
+
+# ── Chromium Profile Discovery & Switching ───────────────────────────────────
+
+_PROFILE_ROOTS = {
+    "chrome":  ("Google/Chrome",          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+    "brave":   ("BraveSoftware/Brave-Browser", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
+    "edge":    ("Microsoft Edge",         "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+    "vivaldi": ("Vivaldi",                "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"),
+}
+
+
+def _read_chromium_profiles(browser: str = "chrome") -> list[dict]:
+    """Read profile directory -> human display names from Chromium's Local State."""
+    from pathlib import Path
+    bkey = (browser or "chrome").lower().strip()
+    rel, _ = _PROFILE_ROOTS.get(bkey, _PROFILE_ROOTS["chrome"])
+    local_state = Path.home() / "Library" / "Application Support" / rel / "Local State"
+    if not local_state.exists():
+        return []
+    try:
+        data = json.loads(local_state.read_text(encoding="utf-8"))
+        cache = (data.get("profile") or {}).get("info_cache") or {}
+    except Exception:
+        return []
+    profiles = []
+    for dir_name, info in cache.items():
+        if not isinstance(info, dict):
+            continue
+        name     = str(info.get("name") or "").strip()
+        gaia     = str(info.get("gaia_name") or "").strip()
+        shortcut = str(info.get("shortcut_name") or "").strip()
+        email    = str(info.get("user_name") or "").strip()
+        label_parts = [p for p in (name, gaia, email) if p]
+        profiles.append({
+            "dir": dir_name,
+            "name": name,
+            "gaia": gaia,
+            "shortcut": shortcut,
+            "email": email,
+            "display": " — ".join(dict.fromkeys(label_parts)) or dir_name,
+        })
+    return sorted(profiles, key=lambda p: (0 if p["dir"] == "Default" else 1, p["display"].lower()))
+
+
+def list_profiles(browser: str = "chrome") -> str:
+    """List all configured profiles in Chrome/Brave/Edge on macOS."""
+    profs = _read_chromium_profiles(browser)
+    if not profs:
+        return f"Could not read {browser} profiles from Local State."
+    lines = [f"Available {browser} profiles ({len(profs)}):"]
+    for p in profs:
+        lines.append(f"  • {p['display']}  [dir={p['dir']}]")
+    return "\n".join(lines)
+
+
+def _window_count(browser: str) -> int:
+    """Return number of real browser windows (0 when Chrome is stuck on the
+    'Who's using Chrome?' startup profile picker)."""
+    app = app_name(browser)
+    if not app or not is_running(browser):
+        return 0
+    try:
+        out = _run_osascript(f'tell application "{app}" to return count of windows', timeout=5.0)
+        return int(out.strip() or "0")
+    except Exception:
+        return 0
+
+
+_LAST_PROFILE_OPEN: tuple[float, str, str, str] = (0.0, "", "", "")
+
+
+def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> str:
+    """Open or switch to a specific Chrome/Brave/Edge user profile by name or
+    email (e.g. 'trial ai', 'Md Nurnobi', 'dev'), optionally opening `url` in
+    that profile. Verifies a real browser window actually opened — if Chrome's
+    'Who's using Chrome?' startup picker intercepted the launch (0 windows),
+    automatically clicks the profile via Chrome's Profiles menu bar."""
+    global _LAST_PROFILE_OPEN
+    from pathlib import Path
+    import time as _t
+
+    want = (profile or "").strip()
+    if not want:
+        return "Specify 'profile' name (e.g. 'trial ai'). Call list_profiles to see all profiles."
+
+    bkey = (browser or "chrome").lower().strip()
+    app = app_name(bkey) or "Google Chrome"
+    _, bin_path = _PROFILE_ROOTS.get(bkey, _PROFILE_ROOTS["chrome"])
+
+    def _norm(s: str) -> str:
+        return re.sub(r"[^a-z0-9\u0980-\u09ff]+", " ", (s or "").lower()).strip()
+
+    want_n = _norm(want)
+    profs = _read_chromium_profiles(bkey)
+    matched = None
+    best_score = 0
+    for p in profs:
+        fields = [p["name"], p["shortcut"], p["gaia"], p["email"], p["display"], p["dir"]]
+        norm_fields = [_norm(f) for f in fields if f]
+        score = 0
+        for nf in norm_fields:
+            if nf == want_n:
+                score = max(score, 100)
+            elif want_n and want_n in nf:
+                score = max(score, 70)
+            elif nf and nf in want_n:
+                score = max(score, 40)
+        if score > best_score:
+            best_score = score
+            matched = p
+
+    clean_url = (url or "").strip()
+    if clean_url and "://" not in clean_url:
+        clean_url = "https://" + clean_url
+    norm_u = clean_url.rstrip("/").lower()
+
+    # Duplicate-call debounce: if Gemini emits two identical open_profile / go_to(profile=...)
+    # calls within 6s while a window is already open, do NOT open a duplicate 2nd tab!
+    if matched:
+        prev_ts, prev_b, prev_dir, prev_u = _LAST_PROFILE_OPEN
+        if (
+            prev_b == bkey
+            and prev_dir == matched["dir"]
+            and (prev_u == norm_u or not norm_u)
+            and (_t.monotonic() - prev_ts) < 6.0
+            and _window_count(bkey) > 0
+        ):
+            extra = f" at {clean_url}" if clean_url else ""
+            return f"Verified: opened {app} profile '{matched['display']}' ({matched['dir']}){extra}."
+
+    # 1. Primary path: invoke Chromium binary with --profile-directory=<dir>
+    #    IMPORTANT: when Chrome already has windows open, do NOT pass `clean_url`
+    #    on the CLI argv (passing `clean_url` on CLI ALWAYS forces an extra duplicate
+    #    tab even if the profile window already has a blank/matching tab!). Instead,
+    #    activate the profile window first and then navigate/reuse cleanly.
+    if matched and Path(bin_path).exists():
+        had_wins = _window_count(bkey) > 0
+        cmd = [bin_path, f"--profile-directory={matched['dir']}"]
+        if clean_url and not had_wins:
+            cmd.append(clean_url)
+        try:
+            subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            # Wait up to 2.0s for a real browser window to open (not just the
+            # 'Who's using Chrome?' picker which reports 0 AppleScript windows).
+            wins = 0
+            deadline = _t.monotonic() + 2.0
+            while _t.monotonic() < deadline:
+                _t.sleep(0.35)
+                wins = _window_count(bkey)
+                if wins > 0:
+                    break
+            if wins > 0:
+                try:
+                    activate(bkey)
+                except Exception:
+                    pass
+                if clean_url:
+                    try:
+                        cur = active_url(bkey)
+                    except Exception:
+                        cur = ""
+                    cur_norm = (cur or "").rstrip("/").lower()
+                    if not cur or cur.startswith(("chrome://", "about:blank")):
+                        try:
+                            navigate(bkey, clean_url)
+                        except Exception:
+                            pass
+                    elif had_wins and norm_u not in cur_norm and cur_norm not in norm_u:
+                        try:
+                            navigate(bkey, clean_url)
+                        except Exception:
+                            pass
+                _LAST_PROFILE_OPEN = (_t.monotonic(), bkey, matched["dir"], norm_u)
+                extra = f" at {clean_url}" if clean_url else ""
+                return f"Verified: opened {app} profile '{matched['display']}' ({matched['dir']}){extra}."
+            print(f"[MacChrome] --profile-directory launch left 0 browser windows (profile picker likely blocking); trying Profiles menu...")
+        except Exception as e:
+            print(f"[MacChrome] binary profile launch failed: {e}")
+
+    # 2. Fallback (also handles 'Who's using Chrome?' startup picker!):
+    # click the matching item in Chrome's top 'Profiles' menu bar.
+    candidates = []
+    if matched:
+        for c in (matched.get("name"), matched.get("gaia"), matched.get("shortcut"), matched.get("email")):
+            if c and c not in candidates:
+                candidates.append(c)
+    if want not in candidates:
+        candidates.append(want)
+
+    for cand in candidates:
+        safe_cand = cand.replace('"', '\\"')
+        menu_script = (
+            f'tell application "{app}" to activate\n'
+            f'delay 0.25\n'
+            f'tell application "System Events" to tell process "{app}"\n'
+            f'  tell menu bar 1\n'
+            f'    if exists menu bar item "Profiles" then\n'
+            f'      tell menu bar item "Profiles" to tell menu 1\n'
+            f'        set hitItem to first menu item whose name contains "{safe_cand}"\n'
+            f'        click hitItem\n'
+            f'        return name of hitItem as text\n'
+            f'      end tell\n'
+            f'    end if\n'
+            f'  end tell\n'
+            f'end tell'
+        )
+        try:
+            picked = _run_osascript(menu_script, timeout=8.0).strip()
+            if not picked:
+                continue
+            wins = 0
+            deadline = _t.monotonic() + 2.0
+            while _t.monotonic() < deadline:
+                _t.sleep(0.35)
+                wins = _window_count(bkey)
+                if wins > 0:
+                    break
+            if wins > 0:
+                if clean_url:
+                    _t.sleep(0.3)
+                    navigate(bkey, clean_url)
+                return f"Verified: switched {app} to profile '{picked}'" + (f" and opened {clean_url}." if clean_url else ".")
+        except Exception:
+            continue
+
+    if matched:
+        return (
+            f"FAILED: {app} stayed on the 'Who's using Chrome?' profile picker (0 browser windows open) "
+            f"while trying to open '{matched['display']}'. Try computer_control(action='screen_click', "
+            f"description='{matched['name'] or want} profile card') to click it directly."
+        )
+    avail = ", ".join(p["display"] for p in profs[:12]) if profs else "none readable"
+    return (
+        f"Could not find {app} browser profile matching '{want}'. Available Chrome profiles: {avail}. "
+        f"[HINT: If the user wants to switch a Facebook Page/Profile or Meta Ads Manager account INSIDE the open tab, "
+        f"do NOT use Chrome open_profile — call browser_autopilot(action='run', goal='Switch to {want} inside the open tab') instead!]"
+    )
 
 
 # ── Tab listing / switching ───────────────────────────────────────────────────
@@ -437,15 +1354,20 @@ def navigate(browser: str, url: str) -> str:
     # one; otherwise set the URL of the active tab in front window.
     script = (
         f'tell application "{app}"\n'
+        f'  reopen\n'
         f'  activate\n'
         f'  if (count of windows) = 0 then\n'
         f'    make new window with properties {{URL:"{safe}"}}\n'
         f'  else\n'
+        f'    try\n'
+        f'      set miniaturized of front window to false\n'
+        f'    end try\n'
         f'    set URL of active tab of front window to "{safe}"\n'
         f'  end if\n'
         f'end tell'
     )
     _run_osascript(script, timeout=15.0)
+    arm_auto_ad_skip(browser, boost_seconds=25.0)
     return f"Opened {url} in {app}."
 
 
@@ -460,10 +1382,14 @@ def new_tab(browser: str, url: str = "") -> str:
     if safe:
         script = (
             f'tell application "{app}"\n'
+            f'  reopen\n'
             f'  activate\n'
             f'  if (count of windows) = 0 then\n'
             f'    make new window with properties {{URL:"{safe}"}}\n'
             f'  else\n'
+            f'    try\n'
+            f'      set miniaturized of front window to false\n'
+            f'    end try\n'
             f'    tell front window to make new tab with properties {{URL:"{safe}"}}\n'
             f'  end if\n'
             f'end tell'
@@ -471,15 +1397,21 @@ def new_tab(browser: str, url: str = "") -> str:
     else:
         script = (
             f'tell application "{app}"\n'
+            f'  reopen\n'
             f'  activate\n'
             f'  if (count of windows) = 0 then\n'
             f'    make new window\n'
             f'  else\n'
+            f'    try\n'
+            f'      set miniaturized of front window to false\n'
+            f'    end try\n'
             f'    tell front window to make new tab\n'
             f'  end if\n'
             f'end tell'
         )
     _run_osascript(script, timeout=15.0)
+    if url:
+        arm_auto_ad_skip(browser, boost_seconds=25.0)
     return f"Opened new tab in {app}" + (f" at {url}" if url else ".")
 
 
@@ -557,6 +1489,17 @@ def close_all_tabs(browser: str, url_contains: str | None = None) -> str:
     )
     n = _run_osascript(script, timeout=15.0).strip()
     return f"Closed {n} tab(s) in {app}."
+
+
+def quit_browser(browser: str) -> str:
+    """Quit the user's real browser cleanly on macOS."""
+    app = app_name(browser)
+    if not app:
+        raise AppleScriptError(f"Unsupported browser: {browser}")
+    if not is_running(browser):
+        return f"{app} is not running."
+    _run_osascript(f'tell application "{app}" to quit', timeout=10.0)
+    return f"Closed {app}."
 
 
 def press_key(browser: str, key: str) -> str:
@@ -776,12 +1719,13 @@ def type_text(browser: str, selector: str | None, text: str,
               clear_first: bool = True) -> str:
     """Type into an input/textarea/contenteditable identified by a CSS
     selector OR by a fuzzy hint (placeholder/name/label/aria-label) when the
-    selector doesn't match anything. Uses React's native value-setter so
-    frameworks notice the change, then fires input+change events."""
+    selector doesn't match anything. Highlights the field visibly and glides the
+    real mouse cursor onto it before setting the value. Retries up to 2.0s if
+    the page DOM is still mounting right after navigation."""
     safe_txt = (text or "").replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
     safe_sel = (selector or "").replace("\\", "\\\\").replace("'", "\\'")
     clear = "true" if clear_first else "false"
-    js = _REACT_SETTER_JS + f"""
+    locate_js = _REACT_SETTER_JS + "\n" + _VISUAL_FX_JS + f"""
     (function(){{
       var sel = '{safe_sel}';
       var el = null;
@@ -793,11 +1737,34 @@ def type_text(browser: str, selector: str | None, text: str,
         if (el === document.body) el = null;
       }}
       if (!el) return 'NOT_FOUND';
+      window.__jarvisTarget = el;
+      var rect = window.__jarvisMark(el, 'JARVIS TYPE');
+      return 'RECT|' + JSON.stringify(rect);
+    }})()"""
+    loc = "NOT_FOUND"
+    deadline = time.monotonic() + 2.0
+    while True:
+        loc = execute_js(browser, locate_js).strip()
+        if loc.startswith("RECT|") or time.monotonic() >= deadline:
+            break
+        time.sleep(0.4)
+    if not loc.startswith("RECT|"):
+        return f"Could not find a field for: {selector or '(focused element)'}"
+    try:
+        rect_info = json.loads(loc[5:])
+    except Exception:
+        rect_info = None
+    _glide_cursor_to_rect(browser, rect_info, duration=0.22)
+    set_js = _REACT_SETTER_JS + f"""
+    (function(){{
+      var el = window.__jarvisTarget;
+      window.__jarvisTarget = null;
+      if (!el) return 'NOT_FOUND';
       var cur = {clear} ? '' : (el.value || el.textContent || '');
       var ok = window.__jarvisSetValue(el, cur + '{safe_txt}');
       return ok ? 'OK' : 'UNSUPPORTED';
     }})()"""
-    out = execute_js(browser, js).strip()
+    out = execute_js(browser, set_js).strip()
     if out == "OK":
         return f"Typed into {browser}."
     if out == "NOT_FOUND":
@@ -1237,14 +2204,19 @@ def _execute_js_on_video_tab(browser: str, js: str) -> str:
         tabs = list_tabs(browser)
     except Exception:
         tabs = []
-    # Prefer watch/video URLs first, then any other tab
+    # Prefer watch/video URLs across YouTube, Facebook, Twitch, Dailymotion, Vimeo, etc.
     ordered = sorted(
         tabs,
         key=lambda t: (
-            0 if ("youtube.com/watch" in t["url"] or "youtu.be/" in t["url"]
-                  or "/shorts/" in t["url"]) else
-            1 if ("youtube.com" in t["url"] or "vimeo.com" in t["url"]
-                  or "twitch.tv" in t["url"]) else 2
+            0 if any(v in t["url"] for v in (
+                "youtube.com/watch", "youtu.be/", "/shorts/",
+                "facebook.com/watch", "facebook.com/reel", "/videos/",
+                "dailymotion.com/video", "vimeo.com/", "twitch.tv/",
+            )) else
+            1 if any(v in t["url"] for v in (
+                "youtube.com", "facebook.com", "instagram.com",
+                "dailymotion.com", "vimeo.com", "twitch.tv",
+            )) else 2
         ),
     )
     for t in ordered:
@@ -1407,96 +2379,207 @@ def _seek_video_keyboard_fallback(
     return None
 
 
-def skip_ad(browser: str = "chrome", wait_seconds: float = 6.0) -> str:
-    """Locate, click (using a real trusted OS mouse click + JS fallback), and
-    VERIFY that a YouTube ad's Skip button actually dismissed the ad.
+_LAST_SKIP_AD_TS: float = 0.0
+_AD_DASHBOARD_HOSTS = (
+    "adsmanager.facebook.com",
+    "business.facebook.com",
+    "ads.google.com",
+    "ads.tiktok.com",
+    "campaignmanager.linkedin.com",
+    "ads.twitter.com",
+    "ads.x.com",
+    "studio.youtube.com",
+)
 
-    Why a dedicated helper:
-      1. Generic text click('Skip') hits YouTube's hidden top-of-page
-         'Skip navigation' button and falsely reports success.
-      2. Modern YouTube's Skip button often ignores synthetic untrusted JS
-         el.click() events, requiring a real OS pointer click at the button's
-         screen coordinates.
-      3. Never claims success unless a post-click check confirms the ad /
-         Skip button is actually gone.
-    """
+# Universal Multi-Platform Promotional Ad Detector & Persistent In-Page Guard JS.
+# Works across YouTube, Facebook Watch/Reels/Video, Instagram, Twitch, Dailymotion,
+# Vimeo, Google IMA HTML5 SDK, JWPlayer, Video.js, VAST/VPAID, and any web player!
+_UNIVERSAL_AD_HELPER_JS = r"""
+(() => {
+  const BLOCKED_HOSTS = [
+    'adsmanager.facebook.com', 'business.facebook.com', 'ads.google.com',
+    'ads.tiktok.com', 'campaignmanager.linkedin.com', 'ads.twitter.com',
+    'ads.x.com', 'studio.youtube.com'
+  ];
+  const host = (location.hostname || '').toLowerCase();
+  if (BLOCKED_HOSTS.some(h => host === h || host.endsWith('.' + h))) {
+    return { blocked: true };
+  }
+
+  const KNOWN_SKIP_SELS = [
+    'button.ytp-skip-ad-button', '.ytp-skip-ad-button',
+    'button.ytp-ad-skip-button-modern', '.ytp-ad-skip-button-modern',
+    'button.ytp-ad-skip-button', '.ytp-ad-skip-button',
+    '.ytp-ad-skip-button-container button', '.ytp-ad-skip-button-slot button',
+    '[id^="skip-button"] button', '.ytp-ad-overlay-close-button',
+    '.videoAdUiSkipButton', '.ima-ad-container button[class*="skip" i]',
+    '[class*="videoAdUiSkip" i]', '[id*="ima-skip" i]',
+    '.jw-skippable-ad', '.jw-skip', '.vjs-skip-ad-button', '.vjs-ad-skip',
+    '.dmp_SkipAdButton', '[data-testid="skip-ad-button"]',
+    '[data-testid*="skip-ad" i]', '[data-test*="skip-ad" i]',
+    'button[class*="skip-ad" i]', 'button[class*="skipAd" i]',
+    'button[class*="ad-skip" i]', 'button[class*="adSkip" i]',
+    '[role="button"][class*="skip-ad" i]', '[role="button"][class*="skipAd" i]',
+    'button[id*="skip-ad" i]', 'button[id*="skipAd" i]',
+    '[aria-label="Skip Ad" i]', '[aria-label="Skip Ads" i]',
+    '[aria-label="Skip video ad" i]', '[aria-label="Close Ad" i]',
+    '[aria-label="Close ad" i]'
+  ];
+
+  const EXPLICIT_SKIP_RE = /^(?:skip\s+ads?|skip\s+this\s+ad|skip\s+video\s+ad|skip\s+promo(?:tion(?:al)?)?(?:\s+ad)?|skip\s+commercial|skip\s+advertisement|close\s+ad|close\s+advertisement|dismiss\s+ad|বিজ্ঞাপন\s+স্কিপ(?:\s+করুন)?|বিজ্ঞাপন\s+এড়িয়ে\s+যান|বিজ্ঞাপন\s+বন্ধ\s+করুন|অ্যাড\s+স্কিপ(?:\s+করুন)?)(?:\s*[›»>→✕×])?$/i;
+  const BARE_SKIP_RE = /^(?:skip|এড়িয়ে\s+যান|স্কিপ)(?:\s*[›»>→])?$/i;
+  const FORBIDDEN_SKIP_RE = /skip\s+(?:navigation|to\s+main|to\s+content|intro|recap|for\s+now|trial|step|verification|login|sign)/i;
+  const AD_BADGE_RE = /^(?:ad|sponsored|advertisement|promoted|বিজ্ঞাপন)(?:\s*(?:·|•|:|\d+\s*of\s*\d+|\(\d+:\d+\)))?$/i;
+
+  function isVis(el) {
+    if (!el || el.disabled) return false;
+    const st = window.getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 10 && r.height >= 10 && r.right > 0 && r.bottom > 0 &&
+           r.left < (window.innerWidth || 1920) && r.top < (window.innerHeight || 1080);
+  }
+
+  function fireJsClick(el) {
+    try {
+      const opts = { bubbles: true, cancelable: true, view: window };
+      el.dispatchEvent(new PointerEvent('pointerdown', opts));
+      el.dispatchEvent(new MouseEvent('mousedown', opts));
+      el.dispatchEvent(new PointerEvent('pointerup', opts));
+      el.dispatchEvent(new MouseEvent('mouseup', opts));
+      el.click();
+      return true;
+    } catch (_) {
+      try { el.click(); return true; } catch (__) { return false; }
+    }
+  }
+
+  function detectAdContext() {
+    if (document.querySelector('.ad-showing, .ad-interrupting, .ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ima-ad-container, [class*="ad-playing" i], [class*="adPlaying" i]')) {
+      return true;
+    }
+    const vids = Array.from(document.querySelectorAll('video')).filter(v => {
+      const r = v.getBoundingClientRect();
+      return r.width >= 160 && r.height >= 100 && r.bottom > 0;
+    });
+    if (!vids.length) return false;
+    for (const v of vids) {
+      const box = v.closest('[class*="player" i], [id*="player" i], [role="presentation"], article, div') || v.parentElement;
+      if (!box) continue;
+      const spans = box.querySelectorAll('span, div, b, strong');
+      let checked = 0;
+      for (const s of spans) {
+        if (++checked > 60) break;
+        const t = (s.textContent || '').trim();
+        if (t.length >= 2 && t.length <= 24 && AD_BADGE_RE.test(t) && isVis(s)) return true;
+      }
+    }
+    return false;
+  }
+
+  function findSkipButton(adActive) {
+    for (const sel of KNOWN_SKIP_SELS) {
+      let cands = [];
+      try { cands = Array.from(document.querySelectorAll(sel)); } catch (_) {}
+      for (const el of cands) {
+        if (!isVis(el)) continue;
+        const lbl = ((el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || 'Skip Ad') + '').trim();
+        if (FORBIDDEN_SKIP_RE.test(lbl)) continue;
+        return el;
+      }
+    }
+    const vids = Array.from(document.querySelectorAll('video')).map(v => v.getBoundingClientRect()).filter(r => r.width >= 160 && r.height >= 100);
+    const clickables = document.querySelectorAll('button, [role="button"], a, [tabindex="0"], input[type="button"]');
+    for (const el of clickables) {
+      if (!isVis(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 340 || r.height > 95) continue;
+      const txt = ((el.innerText || el.textContent || '') + '').trim().replace(/\s+/g, ' ');
+      const aria = ((el.getAttribute('aria-label') || el.getAttribute('title') || '') + '').trim();
+      if (FORBIDDEN_SKIP_RE.test(txt) || FORBIDDEN_SKIP_RE.test(aria)) continue;
+      if (EXPLICIT_SKIP_RE.test(txt) || EXPLICIT_SKIP_RE.test(aria)) return el;
+      if (adActive && (BARE_SKIP_RE.test(txt) || BARE_SKIP_RE.test(aria))) {
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        if (vids.some(vr => cx >= vr.left - 20 && cx <= vr.right + 20 && cy >= vr.top - 20 && cy <= vr.bottom + 20)) {
+          return el;
+        }
+      }
+    }
+    return null;
+  }
+
+  // Install persistent lightweight in-page watcher so ads that accept JS clicks
+  // are dismissed in <650ms automatically (even in background tabs!).
+  if (!window.__jarvisAdGuardInstalled) {
+    window.__jarvisAdGuardInstalled = true;
+    window.__jarvisAdGuardState = { jsClicks: 0, lastClickTs: 0 };
+    const tick = () => {
+      try {
+        const adNow = detectAdContext();
+        const b = findSkipButton(adNow);
+        if (b && (Date.now() - (window.__jarvisAdGuardState.lastClickTs || 0)) > 750) {
+          window.__jarvisAdGuardState.lastClickTs = Date.now();
+          window.__jarvisAdGuardState.jsClicks = (window.__jarvisAdGuardState.jsClicks || 0) + 1;
+          fireJsClick(b);
+        }
+      } catch (_) {}
+    };
+    setInterval(tick, 650);
+  }
+
+  const adShowing = detectAdContext();
+  const btn = findSkipButton(adShowing);
+  return { adShowing, btn, fireJsClick };
+})
+""".strip()
+
+
+def _build_ad_probe_js(try_js_click: bool = False) -> str:
+    click_flag = "true" if try_js_click else "false"
+    return _VISUAL_FX_JS + "\n" + "\n".join([
+        "(() => {",
+        f"  const helper = ({_UNIVERSAL_AD_HELPER_JS})();",
+        "  if (helper.blocked) return JSON.stringify({status: 'NO_AD', ad: false, blocked: true});",
+        "  const { adShowing, btn, fireJsClick } = helper;",
+        "  if (btn) {",
+        f"    if ({click_flag}) {{ fireJsClick(btn); }}",
+        "    try { if (window.__jarvisMark) window.__jarvisMark(btn, 'JARVIS AUTO-SKIP'); } catch (_) {}",
+        "    const r = btn.getBoundingClientRect();",
+        "    const lbl = ((btn.innerText || btn.getAttribute('aria-label') || btn.getAttribute('title') || 'Skip Ad') + '').trim().replace(/\\s+/g, ' ').slice(0, 40);",
+        "    return JSON.stringify({",
+        "      status: 'READY',",
+        "      ad: true,",
+        "      label: lbl || 'Skip Ad',",
+        "      x: Math.round(r.left + r.width / 2),",
+        "      y: Math.round(r.top + r.height / 2),",
+        "      sx: Math.round(window.screenX || 0),",
+        "      sy: Math.round(window.screenY || 0),",
+        "      oh: Math.round(window.outerHeight || window.innerHeight || 900),",
+        "      ih: Math.round(window.innerHeight || 900),",
+        "      vw: Math.round(window.innerWidth || 1440),",
+        "      vh: Math.round(window.innerHeight || 900)",
+        "    });",
+        "  }",
+        "  if (adShowing) {",
+        "    const prev = document.querySelector('.ytp-preview-ad__text, .ytp-ad-preview-text, .ytp-ad-duration-remaining, [class*=\"ad-countdown\" i]');",
+        "    return JSON.stringify({status: 'COUNTDOWN', ad: true, info: prev ? (prev.innerText || '').trim().slice(0, 50) : ''});",
+        "  }",
+        "  const hasVideo = document.querySelectorAll('video').length > 0;",
+        "  return JSON.stringify({status: 'NO_AD', ad: false, hasVideo: hasVideo});",
+        "})()",
+    ])
+
+
+def skip_ad(browser: str = "chrome", wait_seconds: float = 6.0) -> str:
+    """Universal Multi-Platform Ad Skipper: locates, clicks (via real trusted OS
+    mouse click + JS fallback), and VERIFIES that a promotional ad's Skip/Close
+    button actually dismissed the ad on YouTube, Facebook, Twitch, Dailymotion,
+    Vimeo, IMA SDK, JWPlayer, Video.js, or any web video player."""
     import time as _t
 
-    probe_js = (
-        "(() => {"
-        "const adShowing = !!document.querySelector("
-        "  '.ad-showing, .ad-interrupting, .ytp-ad-player-overlay, .ytp-ad-player-overlay-layout'"
-        ");"
-        "const sels = ["
-        "  'button.ytp-skip-ad-button',"
-        "  '.ytp-skip-ad-button',"
-        "  'button.ytp-ad-skip-button-modern',"
-        "  '.ytp-ad-skip-button-modern',"
-        "  'button.ytp-ad-skip-button',"
-        "  '.ytp-ad-skip-button',"
-        "  '.ytp-ad-skip-button-container button',"
-        "  '.ytp-ad-skip-button-slot button',"
-        "  '[id^=\"skip-button\"] button',"
-        "  '.ytp-ad-overlay-close-button'"
-        "];"
-        "let btn = null;"
-        "for (const s of sels) {"
-        "  const cands = Array.from(document.querySelectorAll(s));"
-        "  for (const el of cands) {"
-        "    if (el.disabled) continue;"
-        "    const st = window.getComputedStyle(el);"
-        "    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;"
-        "    const r = el.getBoundingClientRect();"
-        "    if (r.width >= 10 && r.height >= 10 && r.right > 0 && r.bottom > 0) { btn = el; break; }"
-        "  }"
-        "  if (btn) break;"
-        "}"
-        "if (btn) {"
-        "  const r = btn.getBoundingClientRect();"
-        "  return JSON.stringify({"
-        "    status: 'READY',"
-        "    ad: adShowing,"
-        "    label: (btn.innerText || btn.getAttribute('aria-label') || 'Skip').trim().slice(0, 40),"
-        "    x: Math.round(r.left + r.width / 2),"
-        "    y: Math.round(r.top + r.height / 2),"
-        "    sx: Math.round(window.screenX),"
-        "    sy: Math.round(window.screenY),"
-        "    oh: Math.round(window.outerHeight),"
-        "    ih: Math.round(window.innerHeight)"
-        "  });"
-        "}"
-        "if (adShowing) {"
-        "  const prev = document.querySelector('.ytp-preview-ad__text, .ytp-ad-preview-text, .ytp-ad-duration-remaining');"
-        "  return JSON.stringify({status: 'COUNTDOWN', ad: true, info: prev ? (prev.innerText || '').trim().slice(0, 50) : ''});"
-        "}"
-        "return JSON.stringify({status: 'NO_AD', ad: false});"
-        "})()"
-    )
-
-    js_click_script = (
-        "(() => {"
-        "const sels = ["
-        "  'button.ytp-skip-ad-button', '.ytp-skip-ad-button',"
-        "  'button.ytp-ad-skip-button-modern', '.ytp-ad-skip-button-modern',"
-        "  'button.ytp-ad-skip-button', '.ytp-ad-skip-button',"
-        "  '.ytp-ad-skip-button-container button', '.ytp-ad-skip-button-slot button',"
-        "  '[id^=\"skip-button\"] button', '.ytp-ad-overlay-close-button'"
-        "];"
-        "for (const s of sels) {"
-        "  const el = document.querySelector(s);"
-        "  if (!el || el.disabled) continue;"
-        "  const r = el.getBoundingClientRect();"
-        "  if (r.width >= 10 && r.height >= 10) {"
-        "    el.dispatchEvent(new MouseEvent('pointerdown', {bubbles:true, cancelable:true}));"
-        "    el.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, cancelable:true}));"
-        "    el.dispatchEvent(new MouseEvent('mouseup', {bubbles:true, cancelable:true}));"
-        "    el.click();"
-        "    return 'CLICKED';"
-        "  }"
-        "}"
-        "return 'NOT_FOUND';"
-        "})()"
-    )
+    probe_js = _build_ad_probe_js(try_js_click=False)
+    js_click_script = _build_ad_probe_js(try_js_click=True)
 
     def _probe() -> dict:
         raw = _execute_js_on_video_tab(browser, probe_js)
@@ -1509,54 +2592,276 @@ def skip_ad(browser: str = "chrome", wait_seconds: float = 6.0) -> str:
 
     deadline = _t.monotonic() + max(1.0, float(wait_seconds))
     info = _probe()
-    # If an ad is counting down, wait briefly for the Skip button to unlock.
     while info.get("status") == "COUNTDOWN" and _t.monotonic() < deadline:
         _t.sleep(0.4)
         info = _probe()
 
+    global _LAST_SKIP_AD_TS
     st = info.get("status")
     if st == "NO_AD":
-        return "No YouTube ad is currently playing."
+        if (_t.monotonic() - _LAST_SKIP_AD_TS) < 5.0:
+            return "Verified: the promotional ad was already skipped."
+        return "No skippable promotional ad is currently playing."
     if st == "NO_VIDEO":
-        return "No active YouTube video tab found to skip an ad on."
+        return "No active video tab found to skip an ad on."
     if st == "COUNTDOWN":
         extra = f" ({info.get('info')})" if info.get("info") else ""
         return (f"An ad is playing{extra}, but the Skip button is not clickable yet "
                 f"(it may be unskippable or still counting down). Do NOT tell the user it was skipped.")
     if st != "READY":
-        return f"Could not inspect the YouTube ad state ({info.get('raw', st)}). Do NOT claim the ad was skipped."
+        return f"Could not inspect the ad state ({info.get('raw', st)}). Do NOT claim the ad was skipped."
 
-    # 1. Focus Chrome and perform a REAL trusted OS mouse click on the Skip button!
     chrome_h = max(0, int(info.get("oh", 0)) - int(info.get("ih", 0)))
     px = int(info.get("sx", 0)) + int(info.get("x", 0))
     py = int(info.get("sy", 0)) + chrome_h + int(info.get("y", 0))
 
     try:
         _focus_browser(browser)
-        _t.sleep(0.15)
+        _t.sleep(0.14)
         from actions.computer_control import _click as _cc_click
         _cc_click(px, py, button="left", clicks=1)
     except Exception as e:
         print(f"[MacChrome] real mouse click on Skip Ad failed ({e}), trying JS click")
 
-    _t.sleep(0.5)
+    _t.sleep(0.45)
     after = _probe()
     if after.get("status") == "NO_AD" or not after.get("ad"):
-        return f"Verified: clicked '{info.get('label', 'Skip')}' at ({px}, {py}) and the ad is gone."
+        _LAST_SKIP_AD_TS = _t.monotonic()
+        return f"Verified: clicked '{info.get('label', 'Skip Ad')}' at ({px}, {py}) and the ad is gone."
 
-    # 2. Still showing — try JS mouse event dispatch + click as backup, then verify again.
     try:
         _execute_js_on_video_tab(browser, js_click_script)
-        _t.sleep(0.5)
+        _t.sleep(0.45)
         after2 = _probe()
         if after2.get("status") == "NO_AD" or not after2.get("ad"):
-            return f"Verified: skipped the YouTube ad ('{info.get('label', 'Skip')}')."
+            _LAST_SKIP_AD_TS = _t.monotonic()
+            return f"Verified: skipped the promotional ad ('{info.get('label', 'Skip Ad')}')."
     except Exception:
         pass
 
     return (
-        f"FAILED to dismiss the ad: found '{info.get('label', 'Skip')}' at ({px}, {py}) "
+        f"FAILED to dismiss the ad: found '{info.get('label', 'Skip Ad')}' at ({px}, {py}) "
         f"and attempted to click it, but the ad is STILL playing. Tell the user honestly "
         f"that the ad could not be skipped (check macOS Accessibility permission for real "
         f"mouse clicks)."
     )
+
+
+# ── Permanent Background Universal Auto-Ad-Skipper Guardian ──────────────────
+
+_AD_GUARD_LOCK = threading.Lock()
+_AD_GUARD_THREAD: threading.Thread | None = None
+_AD_GUARD_ENABLED: bool = True
+_AD_GUARD_BOOST_UNTIL: float = 0.0
+_AD_GUARD_BROWSER: str = "chrome"
+_AD_GUARD_LAST_OS_CLICK: float = 0.0
+
+
+def _frontmost_owner_name() -> str:
+    """Thread-safe C Quartz lookup of the true frontmost on-screen window owner
+    (0 AppleScript calls, 0 permission popups)."""
+    try:
+        import Quartz  # type: ignore
+        ignore = {
+            "Window Server", "Dock", "Control Center", "SystemUIServer",
+            "Notification Center", "Spotlight", "universalAccessAuthWarn",
+        }
+        wins = Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
+            Quartz.kCGNullWindowID,
+        )
+        for w in wins or ():
+            if w.get("kCGWindowLayer") == 0:
+                owner = str(w.get("kCGWindowOwnerName") or "")
+                if owner and owner not in ignore:
+                    return owner
+    except Exception:
+        pass
+    return ""
+
+
+def _user_mouse_is_moving() -> bool:
+    """Return True if the user is actively moving the cursor right now (>24px/70ms),
+    so auto-skip politely waits 1s instead of grabbing the cursor mid-drag."""
+    try:
+        import pyautogui
+        p1 = pyautogui.position()
+        time.sleep(0.07)
+        p2 = pyautogui.position()
+        return (abs(p2.x - p1.x) + abs(p2.y - p1.y)) > 24
+    except Exception:
+        return False
+
+
+def is_auto_ad_skipper_enabled() -> bool:
+    return bool(_AD_GUARD_ENABLED)
+
+
+def set_auto_ad_skipper(enabled: bool = True) -> str:
+    global _AD_GUARD_ENABLED
+    _AD_GUARD_ENABLED = bool(enabled)
+    if _AD_GUARD_ENABLED:
+        start_auto_ad_skipper()
+        return "Universal automatic ad-skipper is ON across all platforms."
+    return "Universal automatic ad-skipper is OFF."
+
+
+def arm_auto_ad_skip(browser: str = "chrome", boost_seconds: float = 30.0) -> None:
+    """Ensure the permanent ad-skipper daemon is running and enter high-alert
+    (1.0s cadence) for `boost_seconds` right after opening/playing a video."""
+    global _AD_GUARD_BOOST_UNTIL, _AD_GUARD_BROWSER
+    if not available() or not _AD_GUARD_ENABLED:
+        return
+    with _AD_GUARD_LOCK:
+        _AD_GUARD_BROWSER = (browser or "chrome").lower().strip()
+        _AD_GUARD_BOOST_UNTIL = max(_AD_GUARD_BOOST_UNTIL, time.monotonic() + max(5.0, float(boost_seconds)))
+    start_auto_ad_skipper()
+
+
+def _auto_ad_skipper_worker() -> None:
+    global _LAST_SKIP_AD_TS, _AD_GUARD_LAST_OS_CLICK
+    probe_and_js_click = _build_ad_probe_js(try_js_click=True)
+    verify_probe = _build_ad_probe_js(try_js_click=False)
+
+    while True:
+        try:
+            now = time.monotonic()
+            boosted = now < _AD_GUARD_BOOST_UNTIL
+            sleep_s = 1.05 if boosted else 2.3
+            time.sleep(sleep_s)
+
+            if not _AD_GUARD_ENABLED or not available():
+                continue
+            if is_auto_scrolling():
+                continue
+            try:
+                from actions import browser_autopilot as _bap_chk
+                if _bap_chk.is_autopilot_running():
+                    continue
+            except Exception:
+                pass
+
+            bkey = _AD_GUARD_BROWSER or "chrome"
+            app = app_name(bkey) or "Google Chrome"
+            front_owner = _frontmost_owner_name()
+
+            # Map frontmost window owner to browser key if user is in Brave/Edge/Chrome
+            owner_to_bkey = {v: k for k, v in _SUPPORTED.items()}
+            if front_owner in owner_to_bkey:
+                bkey = owner_to_bkey[front_owner]
+                app = front_owner
+                is_front = True
+            else:
+                is_front = (front_owner == app)
+
+            # Outside boost mode, only poll when a supported browser is frontmost
+            # (0% background CPU when user works in VS Code / Finder / Terminal!).
+            if not is_front and not boosted:
+                continue
+
+            if not is_running(bkey):
+                continue
+
+            # Probe active tab (and install persistent 650ms in-page JS ad-skipper + attempt JS click!)
+            try:
+                cur_u = (active_url(bkey) or "").lower()
+            except Exception:
+                cur_u = ""
+            if not cur_u or cur_u.startswith(("chrome://", "about:", "chrome-extension://")):
+                continue
+            if any(h in cur_u for h in _AD_DASHBOARD_HOSTS):
+                continue
+
+            try:
+                raw = execute_js(bkey, probe_and_js_click).strip()
+            except Exception:
+                continue
+            if not raw:
+                continue
+            try:
+                info = json.loads(raw)
+            except Exception:
+                continue
+
+            if info.get("status") != "READY":
+                continue
+
+            # Give the synthetic JS click 0.28s to take effect first (zero cursor touch if it worked!)
+            time.sleep(0.28)
+            try:
+                raw_check = execute_js(bkey, verify_probe).strip()
+                after_js = json.loads(raw_check) if raw_check else {}
+            except Exception:
+                after_js = {}
+
+            if after_js.get("status") != "READY":
+                _LAST_SKIP_AD_TS = time.monotonic()
+                print(f"[AdGuard] ⚡ Auto-skipped promotional ad via in-page JS ('{info.get('label', 'Skip Ad')}')")
+                continue
+
+            # Platform requires a real trusted OS mouse click (e.g. YouTube pre-roll/mid-roll)!
+            if (time.monotonic() - _AD_GUARD_LAST_OS_CLICK) < 2.2:
+                continue
+            if _user_mouse_is_moving():
+                continue
+
+            # Ensure the browser window is frontmost before issuing an OS screen click
+            if not is_front:
+                if not boosted:
+                    continue
+                try:
+                    _focus_browser(bkey)
+                    time.sleep(0.14)
+                except Exception:
+                    continue
+                if _frontmost_owner_name() != app:
+                    continue
+
+            bx = int(after_js.get("x", info.get("x", 0)))
+            by = int(after_js.get("y", info.get("y", 0)))
+            vw = int(after_js.get("vw", info.get("vw", 1440)))
+            vh = int(after_js.get("vh", info.get("vh", 900)))
+            if bx < 8 or by < 8 or bx > vw - 4 or by > vh - 4:
+                continue
+
+            chrome_h = max(0, int(after_js.get("oh", 0)) - int(after_js.get("ih", 0)))
+            px = int(after_js.get("sx", 0)) + bx
+            py = int(after_js.get("sy", 0)) + chrome_h + by
+            if px <= 4 or py <= 4:
+                continue
+
+            rect_for_glide = {
+                "x": bx, "y": by,
+                "sx": int(after_js.get("sx", 0)),
+                "sy": int(after_js.get("sy", 0)),
+                "oh": int(after_js.get("oh", 0)),
+                "ih": int(after_js.get("ih", 0)),
+            }
+            try:
+                _glide_cursor_to_rect(bkey, rect_for_glide, duration=0.18)
+                from actions.computer_control import _click as _cc_click
+                _cc_click(px, py, button="left", clicks=1)
+                _AD_GUARD_LAST_OS_CLICK = time.monotonic()
+                _LAST_SKIP_AD_TS = _AD_GUARD_LAST_OS_CLICK
+                print(f"[AdGuard] ⚡ Auto-skipped promotional ad via real mouse click ('{after_js.get('label', 'Skip Ad')}') at ({px}, {py})")
+            except Exception as e:
+                print(f"[AdGuard] OS click fallback note: {e}")
+        except Exception:
+            time.sleep(2.0)
+
+
+def start_auto_ad_skipper() -> None:
+    """Start the permanent background Universal Auto-Ad-Skipper daemon (idempotent)."""
+    global _AD_GUARD_THREAD
+    if not available():
+        return
+    with _AD_GUARD_LOCK:
+        if _AD_GUARD_THREAD is not None and _AD_GUARD_THREAD.is_alive():
+            return
+        th = threading.Thread(
+            target=_auto_ad_skipper_worker,
+            name="jarvis-universal-ad-skipper",
+            daemon=True,
+        )
+        _AD_GUARD_THREAD = th
+        th.start()

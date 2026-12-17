@@ -244,13 +244,85 @@ def brightness_down():
         except Exception as e:
             print(f"[Settings] Brightness down failed on Windows: {e}")
 
-def close_app():
-    if _OS == "Darwin": pyautogui.hotkey("command", "q")
-    else:               pyautogui.hotkey("alt", "f4")
+_MAC_QUIT_APPS = {
+    "chrome":          "Google Chrome",
+    "google chrome":   "Google Chrome",
+    "browser":         "Google Chrome",
+    "safari":          "Safari",
+    "brave":           "Brave Browser",
+    "edge":            "Microsoft Edge",
+    "firefox":         "Firefox",
+    "setting":         "System Settings",
+    "settings":        "System Settings",
+    "system settings": "System Settings",
+    "preference":      "System Settings",
+    "preferences":     "System Settings",
+    "wifi":            "System Settings",
+    "wi-fi":           "System Settings",
+    "network":         "System Settings",
+    "bluetooth":       "System Settings",
+    "notes":           "Notes",
+    "music":           "Music",
+    "spotify":         "Spotify",
+    "whatsapp":        "WhatsApp",
+    "slack":           "Slack",
+    "terminal":        "Terminal",
+    "vscode":          "Visual Studio Code",
+    "vs code":         "Visual Studio Code",
+}
 
-def close_window():
-    if _OS == "Darwin": pyautogui.hotkey("command", "w")
-    else:               pyautogui.hotkey("ctrl", "w")
+
+def _resolve_mac_quit_app(hint: str) -> str | None:
+    h = (hint or "").lower().strip()
+    if not h:
+        return None
+    if h in _MAC_QUIT_APPS:
+        return _MAC_QUIT_APPS[h]
+    for key, app in _MAC_QUIT_APPS.items():
+        if key in h:
+            return app
+    return None
+
+
+def close_app(app_hint: str = "") -> str | None:
+    if _OS == "Darwin":
+        app = _resolve_mac_quit_app(app_hint)
+        if app:
+            subprocess.run(["osascript", "-e", f'tell application "{app}" to quit'], capture_output=True)
+            return f"Closed {app}."
+        pyautogui.hotkey("command", "q")
+    else:
+        pyautogui.hotkey("alt", "f4")
+    return None
+
+
+_LAST_CLOSE_WINDOW_TS: float = 0.0
+
+
+def close_window(app_hint: str = "") -> str | None:
+    """Close the active window safely.
+    - On macOS, if `app_hint` names a specific app (e.g. 'Google Chrome',
+      'System Settings', 'Safari'), quit THAT exact app cleanly via AppleScript
+      so Chrome actually quits completely (instead of Cmd+W closing only 1 tab)
+      and System Settings never touches Chrome tabs behind it!
+    - Debounces duplicate blind Cmd+W calls within 2.5s so an echoed tool call
+      cannot accidentally close a second unrelated browser tab behind it."""
+    global _LAST_CLOSE_WINDOW_TS
+    if _OS == "Darwin":
+        app = _resolve_mac_quit_app(app_hint)
+        if app:
+            subprocess.run(["osascript", "-e", f'tell application "{app}" to quit'], capture_output=True)
+            _LAST_CLOSE_WINDOW_TS = time.monotonic()
+            return f"Closed {app}."
+    now = time.monotonic()
+    if (now - _LAST_CLOSE_WINDOW_TS) < 2.5:
+        return "Ignored duplicate close_window within 2.5s to protect the window behind it."
+    _LAST_CLOSE_WINDOW_TS = now
+    if _OS == "Darwin":
+        pyautogui.hotkey("command", "w")
+    else:
+        pyautogui.hotkey("ctrl", "w")
+    return None
 
 def full_screen():
     if _OS == "Darwin": pyautogui.hotkey("ctrl", "command", "f")
@@ -472,16 +544,82 @@ def lock_screen():
                 subprocess.run(cmd, capture_output=True)
                 return
 
-def open_system_settings():
+def _get_macos_wifi_ssid() -> str:
+    """Best-effort read of the currently connected Wi-Fi SSID on macOS."""
+    if _OS != "Darwin":
+        return ""
+    iface = _get_macos_wifi_interface()
+    try:
+        r = subprocess.run(
+            ["networksetup", "-getairportnetwork", iface],
+            capture_output=True, text=True, timeout=4,
+        )
+        out = (r.stdout or "").strip()
+        if "Current Wi-Fi Network:" in out:
+            return out.split("Current Wi-Fi Network:", 1)[1].strip()
+    except Exception:
+        pass
+    try:
+        r2 = subprocess.run(
+            ["ipconfig", "getsummary", iface],
+            capture_output=True, text=True, timeout=4,
+        )
+        for line in (r2.stdout or "").splitlines():
+            if "SSID" in line and ":" in line and "BSSID" not in line:
+                val = line.split(":", 1)[1].strip()
+                if val and val != "<redacted>":
+                    return val
+    except Exception:
+        pass
+    return ""
+
+
+def open_system_settings(section: str = "") -> str | None:
+    sec = (section or "").lower().strip()
     if _OS == "Windows":
         pyautogui.hotkey("win", "i")
+        return None
     elif _OS == "Darwin":
-        subprocess.Popen(["open", "-a", "System Preferences"])
+        pane_map = {
+            "wifi":          "x-apple.systempreferences:com.apple.wifi-settings-extension",
+            "wi-fi":         "x-apple.systempreferences:com.apple.wifi-settings-extension",
+            "wi_fi":         "x-apple.systempreferences:com.apple.wifi-settings-extension",
+            "network":       "x-apple.systempreferences:com.apple.Network-Settings.extension",
+            "bluetooth":     "x-apple.systempreferences:com.apple.BluetoothSettings",
+            "sound":         "x-apple.systempreferences:com.apple.Sound-Settings.extension",
+            "audio":         "x-apple.systempreferences:com.apple.Sound-Settings.extension",
+            "display":       "x-apple.systempreferences:com.apple.Displays-Settings.extension",
+            "displays":      "x-apple.systempreferences:com.apple.Displays-Settings.extension",
+            "battery":       "x-apple.systempreferences:com.apple.Battery-Settings.extension",
+            "privacy":       "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension",
+            "security":      "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension",
+            "appearance":    "x-apple.systempreferences:com.apple.Appearance-Settings.extension",
+            "general":       "x-apple.systempreferences:com.apple.systempreferences.GeneralSettings",
+            "keyboard":      "x-apple.systempreferences:com.apple.Keyboard-Settings.extension",
+            "trackpad":      "x-apple.systempreferences:com.apple.Trackpad-Settings.extension",
+            "notifications": "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+        }
+        target_uri = None
+        for k, uri in pane_map.items():
+            if k == sec or (sec and k in sec):
+                target_uri = uri
+                break
+        if target_uri:
+            subprocess.Popen(["open", target_uri])
+        else:
+            subprocess.Popen(["open", "-a", "System Settings"])
+        if any(w in sec for w in ("wifi", "wi-fi", "wi_fi", "network")):
+            ssid = _get_macos_wifi_ssid()
+            if ssid:
+                return f"Opened macOS {sec} settings. Connected Wi-Fi: {ssid}."
+            return f"Opened macOS {sec} settings."
+        return None
     else:
         for cmd in [["gnome-control-center"], ["xfce4-settings-manager"], ["kcmshell5"]]:
             if subprocess.run(["which", cmd[0]], capture_output=True).returncode == 0:
                 subprocess.Popen(cmd)
-                return
+                return None
+    return None
 
 def open_file_explorer():
     if _OS == "Windows":
@@ -861,6 +999,18 @@ def computer_settings(
             return f"Reloaded {value or 1} time(s)."
         except Exception as e:
             return f"Reload failed: {e}"
+
+    if action in ("open_settings", "settings", "system_settings"):
+        msg = open_system_settings(str(value or description or ""))
+        return msg or f"Done: {action}."
+
+    if action == "close_window":
+        msg = close_window(str(value or description or ""))
+        return msg or "Done: close_window."
+
+    if action == "close_app":
+        msg = close_app(str(value or description or ""))
+        return msg or "Done: close_app."
 
     if action == "scroll_up":
         scroll_up(int(value or 500))

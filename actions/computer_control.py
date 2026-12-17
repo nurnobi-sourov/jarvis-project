@@ -178,8 +178,8 @@ def _smart_type(text: str, clear_first: bool = True) -> str:
     return f"Smart-typed: {text[:60]}{'…' if len(text) > 60 else ''}"
 
 
-def _quartz_move(x: float, y: float, duration: float = 0.25) -> bool:
-    """Smooth visible mouse movement on macOS via CoreGraphics Quartz."""
+def _quartz_move(x: float, y: float, duration: float = 0.30) -> bool:
+    """Smooth visible eased mouse movement on macOS via CoreGraphics Quartz."""
     if platform.system() != "Darwin":
         return False
     try:
@@ -188,7 +188,8 @@ def _quartz_move(x: float, y: float, duration: float = 0.25) -> bool:
         x0, y0 = float(cur.x), float(cur.y)
         steps = max(1, int(max(0.0, float(duration)) * 60))
         for i in range(1, steps + 1):
-            t = i / steps
+            u = i / steps
+            t = (3 * u * u) - (2 * u * u * u)
             nx = x0 + (float(x) - x0) * t
             ny = y0 + (float(y) - y0) * t
             ev = Quartz.CGEventCreateMouseEvent(
@@ -238,7 +239,7 @@ def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
     _require_pyautogui()
     if x is not None and y is not None:
         xi, yi = int(x), int(y)
-        _quartz_move(xi, yi, duration=0.15)
+        _quartz_move(xi, yi, duration=0.30)
         pyautogui.click(xi, yi, button=button, clicks=clicks)
         return f"{'Double-c' if clicks == 2 else 'C'}licked ({xi}, {yi}) [{button}]"
     pyautogui.click(button=button, clicks=clicks)
@@ -423,10 +424,10 @@ def _screen_find(description: str) -> tuple[int, int] | None:
         image_bytes = buf.getvalue()
 
         prompt = (
-            f"This is a screenshot of a {w}×{h} pixel screen. "
-            f"Locate the UI element described as: '{description}'. "
-            f"Reply with ONLY the center coordinates as: x,y "
-            f"If the element is not visible, reply: NOT_FOUND"
+            f"Locate the UI element described as: '{description}' in this screenshot. "
+            "Return ONLY its bounding box in normalized 0-1000 coordinates as: "
+            "[ymin, xmin, ymax, xmax] (integers 0 to 1000). "
+            "If the element is not clearly visible, reply: NOT_FOUND"
         )
 
         from core import gemini
@@ -440,6 +441,13 @@ def _screen_find(description: str) -> tuple[int, int] | None:
         text = (response.text or "").strip()
         if "NOT_FOUND" in text.upper():
             return None
+
+        box = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", text)
+        if box:
+            ymin, xmin, ymax, xmax = (int(box.group(i)) for i in range(1, 5))
+            cx = int(((xmin + xmax) / 2.0) * w / 1000.0)
+            cy = int(((ymin + ymax) / 2.0) * h / 1000.0)
+            return max(1, min(w - 2, cx)), max(1, min(h - 2, cy))
 
         match = re.search(r"(\d+)\s*,\s*(\d+)", text)
         if match:
@@ -520,14 +528,19 @@ def computer_control(
                 clear_first=params.get("clear_first", True),
             )
 
-        if action in ("click", "left_click"):
-            return _click(params.get("x"), params.get("y"), "left", 1)
-
-        if action == "double_click":
-            return _click(params.get("x"), params.get("y"), "left", 2)
-
-        if action == "right_click":
-            return _click(params.get("x"), params.get("y"), "right", 1)
+        if action in ("click", "left_click", "double_click", "right_click"):
+            btn = "right" if action == "right_click" else "left"
+            clks = 2 if action == "double_click" else 1
+            x, y = params.get("x"), params.get("y")
+            desc = (params.get("description") or "").strip()
+            if x is None and y is None and desc:
+                coords = _screen_find(desc)
+                if not coords:
+                    return f"Element not found on screen: '{desc}' (did NOT click)."
+                time.sleep(0.15)
+                _click(coords[0], coords[1], btn, clks)
+                return f"Clicked '{desc}' at {coords} [{btn}]"
+            return _click(x, y, btn, clks)
 
         if action == "move":
             return _move(
@@ -558,8 +571,8 @@ def computer_control(
             keys = [k.strip() for k in raw.split("+")] if isinstance(raw, str) else raw
             return _hotkey(*keys)
 
-        if action == "press":
-            return _press(params.get("key", "enter"))
+        if action in ("press", "key", "press_key"):
+            return _press(params.get("key") or params.get("text") or "enter")
 
         if action == "scroll":
             return _scroll(

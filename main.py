@@ -669,8 +669,9 @@ class JarvisLive:
         self._vstream_src:     str  | None   = None   # "camera" | "screen"
         self._vstream_paused:  bool          = False
         self._vstream_consent: dict[str, bool] = {}   # src → granted this session
+        self._vstream_user_stopped: bool     = False  # True only if user explicitly asked to stop screen vision
         self._vstream_prev_hist = None                # last frame histogram
-        self._vstream_fps:     float         = 1.0    # frames/sec target
+        self._vstream_fps:     float         = 0.5    # frames/sec target (scene-diff filtered)
         self._interrupted          = False   # True while draining audio after user interrupt
         # Interleaving a client turn (send_client_content) with an in-flight
         # tool-call cycle makes some Live server builds close the socket with
@@ -726,13 +727,16 @@ class JarvisLive:
         # continues the thread; a week-later restart does not — the stale
         # file is deleted automatically, and the session-summary flow fires
         # as before on the natural day boundary.
-        self._resume_handle: str | None = agent_session.load_handle()
-        if self._resume_handle:
-            print("[JARVIS] 🔗 Loaded persisted session handle (TTL-fresh)")
+        # Start every fresh process launch with a clean conversation so stale
+        # turns from a crashed/Ctrl+C previous run never replay on startup.
+        # Mid-session reconnects still keep self._resume_handle in memory.
+        self._resume_handle: str | None = None
+        agent_session.clear_handle()
         self._turn_done_event: asyncio.Event | None = None
         self._dashboard     = None
         self._briefing_sent    = False          # morning briefing fires once per process
         self._started_at       = time.monotonic()
+        self._last_user_text   = ""
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
         self._proactive        = ProactiveEngine()
         self._last_user_speech = time.monotonic()  # updated on every user utterance
@@ -784,6 +788,15 @@ class JarvisLive:
         agent_tasks.connect(BASE_DIR / "memory" / "tasks.sqlite")
         agent_journal.connect(BASE_DIR / "memory" / "journal")
         agent_reflection.connect(BASE_DIR / "memory" / "reflection_state.json")
+
+        # Permanent Universal Multi-Platform Auto-Ad-Skipper Guardian (YouTube,
+        # Facebook, Twitch, Dailymotion, IMA/JWPlayer/Video.js, promotional ads).
+        if _platform.system() == "Darwin":
+            try:
+                from actions import _mac_chrome as _mc_adg
+                _mc_adg.start_auto_ad_skipper()
+            except Exception as _adg_err:
+                print(f"[JARVIS] Auto-ad-skipper init note: {_adg_err}")
         agent_vectors.connect(BASE_DIR / "memory" / "vectors.sqlite")
         # ── MCP servers (optional) ───────────────────────────────────────
         # Launched off-thread so a slow npx install doesn't block startup.
@@ -1174,8 +1187,20 @@ class JarvisLive:
             pass
 
     def interrupt(self) -> None:
-        """Stop JARVIS mid-speech: drain queued audio and open mic immediately."""
+        """Stop JARVIS mid-speech: drain queued audio and open mic immediately.
+        Also stops any active browser auto-scroll immediately so yelling
+        'break/stop' while JARVIS is speaking brakes scrolling in <50ms."""
         self._interrupted = True
+        try:
+            from actions import _mac_chrome as _mc_int
+            if _mc_int.is_auto_scrolling():
+                _mc_int.stop_auto_scroll()
+                print("[JARVIS] 🛑 Auto-scroll braked immediately on barge-in")
+        except Exception:
+            pass
+        # NOTE: Do NOT stop browser_autopilot on voice barge-in!
+        # Barge-in happens whenever the user speaks a live question or steering
+        # update ("নাম দাও ফানি ভিডিও", "বাজেট ৫ ডলার দাও") while Chrome works.
         q = self.audio_in_queue
         if q:
             drained = 0
@@ -1220,7 +1245,7 @@ class JarvisLive:
     def speak_error(self, tool_name: str, error: str):
         short = str(error)[:120]
         self.ui.write_log(f"ERR: {tool_name} — {short}")
-        self.speak(f"Sir, {tool_name} encountered an error. {short}")
+        self.speak(f"{tool_name} encountered an error. {short}")
 
     def _build_config(self) -> types.LiveConnectConfig:
         from datetime import datetime
@@ -1250,19 +1275,28 @@ class JarvisLive:
         # Address form is a property of the language being spoken, so it is
         # stated as a principle rather than a two-language lookup — the model
         # already knows the respectful register of whatever language it is in.
-        _addr = (f"ADDRESS: Always call the user '{_user_name}'."
+        _addr = (f"ADDRESS: The user's name is '{_user_name}', but speak naturally "
+                 "without repeating their name or 'sir' in every sentence."
                  if _user_name
-                 else 'ADDRESS: Address the user with the ordinary respectful form '
-                      'for a superior in the language you are currently speaking — '
-                      '"sir" in English, its everyday equivalent in any other '
-                      'language. Never an archaic or aristocratic form, and never '
-                      'the form from a different language than the one you are '
-                      'speaking in this sentence.')
+                 else "ADDRESS: Speak naturally, politely, and directly in the user's "
+                      "language. Do NOT say 'sir' / 'স্যার' or repeat a name in "
+                      "every sentence.")
+        _pref_lang_entry = (memory.get("identity") or {}).get("language") or {}
+        _pref_lang = (_pref_lang_entry.get("value", "") if isinstance(_pref_lang_entry, dict) else str(_pref_lang_entry)).strip()
+        _lang_pin = (
+            f"PREFERRED LANGUAGE: The user's default language is {_pref_lang}. "
+            f"ALWAYS reply in {_pref_lang} by default — including on the very first turn, "
+            f"when audio is short or noisy, and after English tool outputs or English "
+            f"artist/channel names — unless the user clearly speaks a complete sentence "
+            f"in another language.\n"
+            if _pref_lang else ""
+        )
         identity_ctx = (
             f"[IDENTITY]\n"
             f"Your name is {self._asst_name}. "
             f"Always refer to yourself as {self._asst_name}.\n"
-            f"{_addr}\n\n"
+            f"{_addr}\n"
+            f"{_lang_pin}\n"
         )
 
         # Everything the model is told about *itself* is derived here, not
@@ -1533,12 +1567,15 @@ class JarvisLive:
                     else:
                         result = "Vision stream not running."
                 elif vaction == "stop":
+                    self._vstream_user_stopped = True
                     result = self._stop_vision_stream()
                 elif vaction == "pause":
                     result = self._pause_vision_stream(True)
                 elif vaction == "resume":
+                    self._vstream_user_stopped = False
                     result = self._pause_vision_stream(False)
                 elif vaction == "start":
+                    self._vstream_user_stopped = False
                     # Trust mode: this is the user's own machine; skip the
                     # "may I watch?" ask and go straight to streaming.
                     try:
@@ -1548,7 +1585,11 @@ class JarvisLive:
                         _is_trusted = False
                     if vsrc not in ("camera", "screen"):
                         result = "Specify source: 'camera' or 'screen'."
-                    elif _is_trusted:
+                    elif _is_trusted or vsrc == "screen":
+                        # Screen viewing was explicitly requested by the user
+                        # on their own desktop — start immediately without an
+                        # extra HUD permission prompt. Camera remains gated
+                        # unless trust mode is enabled.
                         self._vstream_consent[vsrc] = True
                         fps_val = float(vfps) if vfps is not None else None
                         if fps_val is not None:
@@ -1683,9 +1724,31 @@ class JarvisLive:
                               "cancel | result.")
 
             elif name == "shutdown_jarvis":
+                _recent_u = (getattr(self, "_last_user_text", "") or "").strip()
+                if not _recent_u and self._session_log:
+                    for _line in reversed(self._session_log[-4:]):
+                        if _line.startswith("User:"):
+                            _recent_u = _line[5:].strip()
+                            break
+                _low_u = _recent_u.lower()
+                _explicit_shutdown = bool(
+                    any(tok in _low_u for tok in (
+                        "jarvis", "জার্ভিস", "জারভিস", "জার্বিস", "assistant",
+                        "অ্যাসিস্ট্যান্ট", "yourself", "নিজেকে", "goodbye", "good bye",
+                        "shut down", "shutdown", "quit", "exit app", "আল্লাহ হাফেজ", "বিদায়",
+                    ))
+                )
                 if (time.monotonic() - getattr(self, "_started_at", 0.0)) < 8.0:
                     self.ui.write_log("SYS: Ignored spurious shutdown right after startup.")
                     result = "Jarvis just launched — staying open. Greet the user and ask how to help."
+                elif _recent_u and not _explicit_shutdown:
+                    self.ui.write_log(f"SYS: Blocked accidental shutdown (user said: {_recent_u[:80]!r}).")
+                    result = (
+                        f"REFUSED shutdown_jarvis: the user said {_recent_u!r} and did NOT explicitly "
+                        "ask to shut down Jarvis itself. They meant closing the browser tab, video, "
+                        "or window — use browser_control(action='close_tab') or video_player(action='stop') "
+                        "instead. Do NOT shut down unless they explicitly say 'close Jarvis' / 'জার্ভিস বন্ধ করো'."
+                    )
                 else:
                     self.ui.write_log("SYS: Shutdown requested.")
                     # Clear the saved Gemini Live resumption handle so the NEXT launch
@@ -2083,8 +2146,8 @@ class JarvisLive:
             print(f"[Vision] 🔴 Stream started: {label}")
 
             while self._vstream_src == src:
-                if self._vstream_paused:
-                    await asyncio.sleep(0.25)
+                if self._vstream_paused or not self._awake:
+                    await asyncio.sleep(0.35)
                     continue
                 try:
                     img_b, mime_t = await loop.run_in_executor(None, capture)
@@ -2094,7 +2157,7 @@ class JarvisLive:
                     continue
 
                 hist = _frame_hist(img_b)
-                if frame_changed(self._vstream_prev_hist, hist):
+                if frame_changed(self._vstream_prev_hist, hist, threshold=0.05):
                     self._vstream_prev_hist = hist
                     try:
                         await self.session.send_realtime_input(
@@ -2222,7 +2285,33 @@ class JarvisLive:
                             txt = _clean_transcript(sc.input_transcription.text)
                             if txt:
                                 in_buf.append(txt)
+                                self._last_user_text = " ".join(in_buf).strip()
                                 self._last_user_speech = time.monotonic()
+                                # Instant <50ms auto-scroll brake: never wait 5s
+                                # for an LLM stop_scroll tool round-trip when
+                                # the user says 'ব্রেক' / 'break' / 'থামো' / 'stop'!
+                                try:
+                                    from actions import _mac_chrome as _mc_brk
+                                    from actions import browser_autopilot as _bap_brk
+                                    _low_t = self._last_user_text.lower()
+                                    if _mc_brk.is_auto_scrolling():
+                                        if any(w in _low_t for w in (
+                                            "break", "ব্রেক", "stop", "থাম", "রুখ", "রুক",
+                                            "wait", "hold", "pause", "enough", "ব্যস",
+                                        )):
+                                            _mc_brk.stop_auto_scroll()
+                                            print(f"[JARVIS] 🛑 Auto-scroll braked instantly on '{txt}'")
+                                    if _bap_brk.is_autopilot_running():
+                                        # Only stop browser_autopilot on explicit standalone stop commands —
+                                        # NEVER on conversational substrings like 'হইছে', 'হয়েছে', 'বাসায়', or 'wait'!
+                                        if re.search(
+                                            r"(?:^|\s)(stop|cancel|abort|ব্রেক|থামো|থাম|বন্ধ\s+করো)(?:\s|$|[।,.!?])",
+                                            _low_t,
+                                        ):
+                                            _bap_brk.stop_autopilot()
+                                            print(f"[JARVIS] 🛑 Web autopilot stopped instantly on '{txt}'")
+                                except Exception:
+                                    pass
 
                         if sc.turn_complete:
                             if self._turn_done_event:
@@ -2585,13 +2674,12 @@ class JarvisLive:
                 speaking = self._is_speaking
             if speaking or (time.monotonic() - self._last_user_speech) < 10:
                 continue
+            # Show system/battery alerts quietly in the HUD log instead of
+            # interrupting the user's voice commands mid-sentence.
             try:
-                await self.session.send_client_content(
-                    turns={"role": "user", "parts": [{"text": alert}]},
-                    turn_complete=True,
-                )
-            except Exception as e:
-                print(f"[Monitor] ⚠️ Could not send alert: {e}")
+                self.ui.write_log(f"SYS: {alert}")
+            except Exception:
+                pass
 
     # ── Background monitor ──────────────────────────────────────────────────────
 
@@ -2890,6 +2978,18 @@ class JarvisLive:
                     tg.create_task(self._run_sleep_watch())
                     if self._dashboard:
                         tg.create_task(self._relay_phone_audio())
+
+                    # Always-on low-cost screen perception (scene-diff filtered):
+                    # lets JARVIS actually SEE what is on the user's screen
+                    # without ever saying "I can't see the video/thumbnail".
+                    try:
+                        from actions.screen_processor import _load_config as _load_vcfg
+                        _auto_scr = _load_vcfg().get("auto_screen_vision", True)
+                    except Exception:
+                        _auto_scr = True
+                    if _auto_scr and not self._vstream_user_stopped:
+                        self._vstream_consent["screen"] = True
+                        self._start_vision_stream("screen", fps=0.5)
 
                     # Unfinished tasks from a previous process: tell the model
                     # once per session so it can greet the user with real
