@@ -30,7 +30,7 @@ from core import killswitch as _killswitch
 from core.resource_gate import OPEN_GATE
 
 
-# How often to poll for ready work. The main loop is event-driven for user
+# How often to poll for ready work. The main loop is event-driven for users
 # utterances; the worker is a background heartbeat, so a modest tick is fine.
 _POLL_SECONDS = 0.5
 
