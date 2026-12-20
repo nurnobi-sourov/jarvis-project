@@ -32,7 +32,7 @@ from PyQt6.QtCore import (
     QUrl, pyqtSignal,
 )
 from PyQt6.QtGui import (
-    QBrush, QColor, QConicalGradient, QDragEnterEvent, QDropEvent, QFont,
+    QBrush, QColor, QConicalGradient, QCursor, QDragEnterEvent, QDropEvent, QFont,
     QFontDatabase, QKeySequence, QLinearGradient, QPainter, QPainterPath,
     QPen, QPixmap, QRadialGradient, QShortcut,
 )
@@ -118,6 +118,232 @@ class C:
     WHITE     = "#ffffff"
     DARK      = "#030509"   # near-black backdrop
     BAR_BG    = "#141c33"   # metric bar track
+
+
+class _AgentCursorOverlay(QWidget):
+    """Desktop-wide, input-transparent cursor shown during agent actions."""
+
+    _move_sig = pyqtSignal(float, float, float, object)
+    _activity_sig = pyqtSignal(bool)
+
+    def __init__(self):
+        super().__init__(None)
+        flags = (
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
+        # Qt documents WindowTransparentForInput as unsupported on macOS.
+        # Cocoa's NSWindow.ignoresMouseEvents is applied below instead.
+        if _OS != "Darwin":
+            flags |= Qt.WindowType.WindowTransparentForInput
+        self.setWindowFlags(flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+
+        screen = QApplication.primaryScreen()
+        self._desktop = screen.virtualGeometry() if screen else QRect(0, 0, 1920, 1080)
+        self.setGeometry(self._desktop)
+        self._pos = QPointF(0.0, 0.0)
+        self._start = QPointF(0.0, 0.0)
+        self._target = QPointF(0.0, 0.0)
+        self._started_at = 0.0
+        self._duration = 0.14
+        self._native_hidden = None
+        self._native_window = None
+        self._click_through_warning_logged = False
+        self._agent_active = False
+
+        self._move_sig.connect(self._animate_to)
+        self._activity_sig.connect(self._set_agent_active)
+        self._frame_timer = QTimer(self)
+        self._frame_timer.setInterval(16)
+        self._frame_timer.timeout.connect(self._animate_frame)
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self._hide_cursor)
+
+    def request_move(self, x: float, y: float, duration: float,
+                     start: tuple[float, float] | None = None) -> None:
+        self._move_sig.emit(x, y, duration, start)
+
+    def request_activity(self, active: bool) -> None:
+        self._activity_sig.emit(bool(active))
+
+    def _set_agent_active(self, active: bool) -> None:
+        self._agent_active = bool(active)
+        if self._agent_active:
+            self._hide_timer.stop()
+        elif self.isVisible():
+            self._hide_timer.start(250)
+
+    def _enable_native_click_through(self) -> bool:
+        """Make the macOS overlay ignore real OS mouse events.
+
+        Qt's WindowTransparentForInput flag is not implemented on macOS. The
+        overlay covers the desktop, so relying on Qt event attributes alone
+        can swallow the actual click sent to the browser underneath it.
+        """
+        if _OS != "Darwin":
+            return True
+        try:
+            import objc
+            from ctypes import c_void_p
+
+            # On Cocoa, QWidget.winId() is the native NSView pointer.
+            native_view = objc.objc_object(c_void_p=c_void_p(int(self.winId())))
+            native_window = native_view.window()
+            if native_window is None:
+                raise RuntimeError("Qt cursor overlay has no native NSWindow")
+            native_window.setIgnoresMouseEvents_(True)
+            if not native_window.ignoresMouseEvents():
+                raise RuntimeError("NSWindow did not enable mouse-event passthrough")
+            self._native_window = native_window
+            return True
+        except Exception as exc:
+            if not self._click_through_warning_logged:
+                print(f"[Cursor] Click-through setup failed; hiding cursor overlay to keep clicks working: {exc}")
+                self._click_through_warning_logged = True
+            return False
+
+    def _hide_native_cursor(self) -> None:
+        if self._native_hidden is not None:
+            return
+        if _OS == "Darwin":
+            try:
+                import Quartz
+                display = Quartz.CGMainDisplayID()
+                Quartz.CGDisplayHideCursor(display)
+                self._native_hidden = ("mac", display)
+            except Exception:
+                pass
+        elif _OS == "Windows":
+            try:
+                import ctypes
+                user32 = ctypes.WinDLL("user32", use_last_error=True)
+                user32.ShowCursor.argtypes = [ctypes.c_bool]
+                user32.ShowCursor.restype = ctypes.c_int
+                calls = 0
+                result = user32.ShowCursor(False)
+                calls += 1
+                while result >= 0 and calls < 16:
+                    result = user32.ShowCursor(False)
+                    calls += 1
+                self._native_hidden = ("windows", calls)
+            except Exception:
+                pass
+
+    def _show_native_cursor(self) -> None:
+        hidden = self._native_hidden
+        self._native_hidden = None
+        if not hidden:
+            return
+        try:
+            if hidden[0] == "mac":
+                import Quartz
+                Quartz.CGDisplayShowCursor(hidden[1])
+            elif hidden[0] == "windows":
+                import ctypes
+                user32 = ctypes.WinDLL("user32", use_last_error=True)
+                user32.ShowCursor.argtypes = [ctypes.c_bool]
+                user32.ShowCursor.restype = ctypes.c_int
+                for _ in range(hidden[1]):
+                    user32.ShowCursor(True)
+        except Exception:
+            pass
+
+    def _animate_to(self, x: float, y: float, duration: float,
+                    start: tuple[float, float] | None) -> None:
+        was_visible = self.isVisible()
+        if not was_visible:
+            self._hide_native_cursor()
+            self.show()
+        if not self._enable_native_click_through():
+            self._hide_cursor()
+            return
+        if was_visible:
+            origin = QPointF(self._pos)
+        else:
+            os_pos = QCursor.pos()
+            origin = QPointF(
+                os_pos.x() - self._desktop.x(),
+                os_pos.y() - self._desktop.y(),
+            )
+        if start is not None:
+            origin = QPointF(start[0] - self._desktop.x(),
+                             start[1] - self._desktop.y())
+
+        old = QRect(int(self._pos.x()), int(self._pos.y()), 76, 50)
+        self._start = origin
+        self._pos = origin
+        self._target = QPointF(x - self._desktop.x(), y - self._desktop.y())
+        self._started_at = time.monotonic()
+        self._duration = min(0.45, max(0.0, duration))
+        self.raise_()
+        if self._duration <= 0.01:
+            self._pos = QPointF(self._target)
+            self._frame_timer.stop()
+        else:
+            self._frame_timer.start()
+        if self._agent_active:
+            self._hide_timer.stop()
+        else:
+            self._hide_timer.start(max(900, int(self._duration * 1000) + 900))
+        self.update(old.united(self._cursor_rect(self._pos)))
+
+    @staticmethod
+    def _cursor_rect(pos: QPointF) -> QRect:
+        return QRect(int(pos.x()), int(pos.y()), 76, 50)
+
+    def _animate_frame(self) -> None:
+        old = self._cursor_rect(self._pos)
+        elapsed = time.monotonic() - self._started_at
+        t = 1.0 if self._duration <= 0 else min(1.0, elapsed / self._duration)
+        eased = t * t * (3.0 - 2.0 * t)
+        self._pos = QPointF(
+            self._start.x() + (self._target.x() - self._start.x()) * eased,
+            self._start.y() + (self._target.y() - self._start.y()) * eased,
+        )
+        self.update(old.united(self._cursor_rect(self._pos)))
+        if t >= 1.0:
+            self._frame_timer.stop()
+
+    def _hide_cursor(self) -> None:
+        if self._agent_active:
+            return
+        self._frame_timer.stop()
+        self.hide()
+        self._show_native_cursor()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(self._pos)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(0, 229, 255, 40))
+        painter.drawEllipse(QPointF(9, 13), 12, 12)
+
+        arrow = QPainterPath()
+        arrow.moveTo(1, 1)
+        arrow.lineTo(1, 28)
+        arrow.lineTo(8, 21)
+        arrow.lineTo(14, 33)
+        arrow.lineTo(19, 30)
+        arrow.lineTo(13, 18)
+        arrow.lineTo(25, 18)
+        arrow.closeSubpath()
+        painter.setPen(QPen(QColor(0, 229, 255), 1.5))
+        painter.setBrush(QColor(5, 12, 25, 245))
+        painter.drawPath(arrow)
+
+        badge = QRectF(22, 17, 48, 18)
+        painter.setPen(QPen(QColor(0, 229, 255, 220), 1))
+        painter.setBrush(QColor(5, 12, 25, 235))
+        painter.drawRoundedRect(badge, 7, 7)
+        painter.setPen(QColor(158, 247, 255))
+        painter.setFont(QFont("Arial", 8, QFont.Weight.Bold))
+        painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, "JARVIS")
 
 
 def _sans_family() -> str:
@@ -8197,6 +8423,8 @@ class JarvisUI:
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setStyle("Fusion")
         self._win = MainWindow(face_path)
+        self._agent_cursor = _AgentCursorOverlay()
+        self._app.aboutToQuit.connect(self._agent_cursor._hide_cursor)
         self.root = _RootShim(self._app)
         self._win.show()
 
@@ -8332,6 +8560,21 @@ class JarvisUI:
         GIL, so no signal/lock is needed for this cosmetic value."""
         try:
             self._win.hud.set_audio_level(level)
+        except Exception:
+            pass
+
+    def move_agent_cursor(self, x: float, y: float, duration: float,
+                          start: tuple[float, float] | None = None) -> None:
+        """Show the dedicated desktop cursor during an agent pointer action."""
+        try:
+            self._agent_cursor.request_move(x, y, duration, start)
+        except Exception:
+            pass
+
+    def set_agent_cursor_active(self, active: bool) -> None:
+        """Keep the dedicated cursor visible until the current action ends."""
+        try:
+            self._agent_cursor.request_activity(active)
         except Exception:
             pass
 

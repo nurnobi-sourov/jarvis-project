@@ -29,6 +29,8 @@ try:
 except Exception:
     _confirm = None  # core.confirm optional; permission/sensitive gates degrade gracefully
 
+from core.agent_cursor import track_activity as _track_cursor_activity
+
 try:
     from actions import _mac_chrome as _macchrome
 except Exception:
@@ -2773,6 +2775,7 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
     return None
 
 
+@_track_cursor_activity
 def browser_control(
     parameters:    dict = None,
     response=None,
@@ -3410,7 +3413,7 @@ def _log(player, text: str):
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "browser_control",
-    "description": "Controls any web browser like a human would — click, type, scroll, navigate, read, screenshot, hover. On macOS with Chromium-family browsers (chrome, brave, edge, vivaldi, opera, operagx) you drive the user's REAL running browser directly through two complementary bridges: (1) AppleScript for navigation, tab control, URL/title reads and JS-powered actions (get_text, click, scroll, type, fill_form) — needs Chrome's 'Allow JavaScript from Apple Events' pref enabled once (call action='enable_js' to toggle it automatically via menu), and (2) System Events keystroke/shortcut synthesis that bypasses the JS pref entirely (keystroke types into focused field; shortcut sends Cmd+L / Cmd+F / Cmd+T / etc; scroll falls back to Page-Down/Page-Up keys when JS is off). Every action attempts the JS path first and silently falls back to keystroke/HTTP-fetch when JS is blocked, so the feature works even before the user flips the Chrome pref. get_text has an HTTP-fetch fallback that reads the active URL server-side when JS is off. ALWAYS trust browser_control over vision — before you say 'no browser is open', call action='get_state' to check for real; vision only sees the frontmost window, not minimised / background browser windows. Preferences: action='set_pref' with key+value saves common contact info (name, email, phone, company, website, address, etc.) permanently; fill_form auto-fills from this store so the user never has to repeat them; pass use_prefs=false to opt out for one call. To PLAY a YouTube video use action='play_youtube' with query='<what to play>' (or prefer the youtube_video tool) — it opens the watch page, which autoplays; never go_to the results page and then click. Ordinary browsing (navigate, search, click, scroll, tabs) never needs the user's permission — do not ask for it. Verbs: play_youtube, go_to, search, back, forward, reload, new_tab, close_tab, reopen_tab, next_tab, prev_tab, list_tabs, switch_tab, get_text, get_url, get_state, click, smart_click, coord_click, hover, type, smart_type, fill_form, scroll, screenshot, press, keystroke, shortcut, focus_address, find, find_close, enable_js, set_pref, get_prefs, clear_prefs. Call 'list_browsers' to see what's open. DO NOT call 'start_debug' or 'attach' on macOS Chromium unless the user explicitly asks — recent Chrome builds disable CDP on the default profile and the relaunch just closes their browser. On Windows / Linux, or for Firefox / Safari, interactive control still needs start_debug (quits & reopens with debug port) or attach. 'attach_help' prints the manual command. fill_form proceeds silently when trust mode is on (user already granted). Always pass the 'browser' parameter when the user names one.",
+    "description": "Controls the user's real browser: click, type, scroll, navigate, read, screenshot and hover. On macOS with Chromium-family browsers (Chrome, Brave, Edge, Vivaldi, Opera) it uses AppleScript and System Events against the visible, logged-in browser. For visible YouTube playback, search with action='search', engine='youtube', then select the visible result with action='click_video'; use action='go_to' for a URL the user supplies. Do not use action='play_youtube' for ordinary searches because it resolves the result off-screen before opening it. YouTube playback control: action='playback_action' with pause/resume, or action='skip_ad' for an explicit skip request. Ordinary browsing never needs permission. Always pass the browser when the user names one. On Windows/Linux or Firefox/Safari, interactive control may require start_debug or attach; do not start_debug or attach on macOS Chromium unless explicitly asked.",
     "parameters": {
         "type": "OBJECT",
         "properties": {

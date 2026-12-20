@@ -14,6 +14,8 @@ PyQt6>=6.6,<7
 sounddevice>=0.4,<1
 numpy>=1.24,<3
 google-genai>=2.8.0,<3
+pywebrtc-audio>=0.2,<0.3
+pysysaudio>=0.2,<0.3; (sys_platform == "darwin" or sys_platform == "win32") and python_version >= "3.11"
 
 # ── Web search & browser control ──────────────────────────────────────────────
 requests>=2.31,<3
@@ -36,6 +38,7 @@ yt-dlp
 # ── Automation / input control ────────────────────────────────────────────────
 pyautogui
 pyperclip
+pyobjc-framework-Cocoa; sys_platform == "darwin"
 
 # ── Vision & media ────────────────────────────────────────────────────────────
 pillow>=10,<13

@@ -1,0 +1,461 @@
+{"ts": "2026-12-17T10:10:19+00:00", "event": "voice_tool_call", "tool": "emotion_adapt", "args": {"text": "Hello Jarvis", "action": "detect"}}
+{"ts": "2026-12-17T10:10:19+00:00", "event": "voice_tool_result", "tool": "emotion_adapt", "result": "primary=neutral · confidence=0.00 · tone=neutral"}
+{"ts": "2026-12-17T10:10:26+00:00", "event": "voice_tool_call", "tool": "emotion_adapt", "args": {"text": "কি অবস্থা তোমার?", "action": "detect"}}
+{"ts": "2026-12-17T10:10:26+00:00", "event": "voice_tool_result", "tool": "emotion_adapt", "result": "primary=neutral · confidence=0.00 · tone=neutral"}
+{"ts": "2026-12-17T10:10:39+00:00", "event": "voice_tool_call", "tool": "emotion_adapt", "args": {"action": "detect", "text": "অবশ্যই তো প্রয়োজন।"}}
+{"ts": "2026-12-17T10:10:39+00:00", "event": "voice_tool_result", "tool": "emotion_adapt", "result": "primary=neutral · confidence=0.00 · tone=neutral"}
+{"ts": "2026-12-17T10:10:53+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "url": "https://www.youtube.com", "action": "go_to"}}
+{"ts": "2026-12-17T10:10:54+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com in Google Chrome."}
+{"ts": "2026-12-17T10:11:18+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"query": "Honey Singh yo yo Honey Singh", "action": "search", "engine": "youtube", "browser": "chrome"}}
+{"ts": "2026-12-17T10:11:19+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com/results?search_query=Honey+Singh+yo+yo+Honey+Singh in Google Chrome."}
+{"ts": "2026-12-17T10:11:32+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click_video", "browser": "chrome", "index": 1, "sort": "popular"}}
+{"ts": "2026-12-17T10:11:38+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED: clicked 'Mix - Yo Yo Honey Singh', but browser URL is still 'https://www.youtube.com/watch?v=vRjaGgDsWSo&list=RDEMulALs7qwkePpaGzHG_ttvg&start_radio=1' (not a /watch?v= page). Do NOT claim the video is playing."}
+{"ts": "2026-12-17T10:11:52+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "playback_action", "playback_action": "pause"}}
+{"ts": "2026-12-17T10:11:52+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:10 / 3:06 (paused)."}
+{"ts": "2026-12-17T10:12:00+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "new_tab"}}
+{"ts": "2026-12-17T10:12:00+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome."}
+{"ts": "2026-12-17T10:12:10+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "url": "https://www.facebook.com", "action": "go_to"}}
+{"ts": "2026-12-17T10:12:11+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.facebook.com in Google Chrome."}
+{"ts": "2026-12-17T10:12:18+00:00", "event": "voice_tool_call", "tool": "browser_autopilot", "args": {"action": "run", "goal": "Switch the current Facebook profile or page to 'ভজনবাড়ি'", "browser": "chrome"}}
+{"ts": "2026-12-17T10:12:18+00:00", "event": "voice_tool_result", "tool": "browser_autopilot", "result": "[WORKING] Performing in Chrome right now: 'Switch the current Facebook profile or page to 'ভজনবাড়ি''. Reply naturally in 2–4 words in the user's language naming the task (e.g. 'কবিতা অ্যাকাউন্ট খুলছি।' or 'বাজেট ৫ ডলার দিচ্ছি।') and STOP. STRICTLY FORBIDDEN WORDS: NEVER say 'অটোমেশন', 'অটোমেশন শুরু করেছি', 'অটোমেশন অন করা আছে', 'অটোপাইলট', 'অটোমেটেড ব্রাউজার', 'অটোমেটিক প্রসেস', 'ব্যাকগ্রাউন্ডে কাজ চলছে', or 'বিশেষ টুল'!"}
+{"ts": "2026-12-17T10:12:42+00:00", "event": "voice_tool_call", "tool": "browser_autopilot", "args": {"goal": "Check the 'ভজনবাড়ি' Facebook profile and find out the date of the last post.", "browser": "chrome", "action": "run"}}
+{"ts": "2026-12-17T10:12:42+00:00", "event": "voice_tool_result", "tool": "browser_autopilot", "result": "[WORKING] Applying right now in Chrome: 'Check the 'ভজনবাড়ি' Facebook profile and find out the date of the last post.'. Reply naturally in 2–4 words in the user's language (e.g. 'ঠিক করে দিচ্ছি।'). FORBIDDEN WORDS: NEVER say 'অটোমেশন', 'অটোপাইলট', 'অটোমেটেড ব্রাউজার', 'অটোমেটিক প্রসেস', or 'বিশেষ টুল'!"}
+{"ts": "2026-12-17T10:13:12+00:00", "event": "voice_tool_call", "tool": "grounded", "args": {"action": "snapshot"}}
+{"ts": "2026-12-17T10:13:12+00:00", "event": "voice_tool_result", "tool": "grounded", "result": "Situational snapshot:\n  [verified 1.00] Thursday, December 17 2026, 04:13 PM +06\n  sources: system-clock/+06\n  [unknown 0.00] unknown location — no city provided and none stored in memory\n  [unknown 0.00] weather unknown — no city provided or stored"}
+{"ts": "2026-12-17T10:13:14+00:00", "event": "voice_tool_call", "tool": "browser_autopilot", "args": {"action": "run", "goal": "Check the 'ভজনবাড়ি' Facebook profile and find out the date of the last post, looking past any pinned post.", "browser": "chrome"}}
+{"ts": "2026-12-17T10:13:14+00:00", "event": "voice_tool_result", "tool": "browser_autopilot", "result": "[WORKING] Performing in Chrome right now: 'Check the 'ভজনবাড়ি' Facebook profile and find out the date of the last post, looking past any pinned post.'. Reply naturally in 2–4 words in the user's language naming the task (e.g. 'কবিতা অ্যাকাউন্ট খুলছি।' or 'বাজেট ৫ ডলার দিচ্ছি।') and STOP. STRICTLY FORBIDDEN WORDS: NEVER say 'অটোমেশন', 'অটোমেশন শুরু করেছি', 'অটোমেশন অন করা আছে', 'অটোপাইলট', 'অটোমেটেড ব্রাউজার', 'অটোমেটিক প্রসেস', 'ব্যাকগ্রাউন্ডে কাজ চলছে', or 'বিশেষ টুল'!"}
+{"ts": "2026-12-17T10:13:18+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_text", "browser": "chrome"}}
+{"ts": "2026-12-17T10:13:18+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Edit cover photo\nShare a thought...\nActive Status indicator\nBhojanBari \n4.8K followers • 0 following\nBusiness Dashboard\nEdit\nAdvertise\nভোজন বাড়ি | Quality is everything for us\nFood delivery service\nBhojanBari\nDetails\n3 reviews\nDhaka, Mohammadpur, 1207\nLinks\nbhojanbari.com\nContact info\n+880 1608-105267\nbhojanbaribd@gamail.com\n+880 1608-105267\nMessenger,\nBhojanBari\nHighlights\nAdd highlights\nPhotos\nSee All Photos\nPrivacy\n \n · Terms\n \n · Advertising\n \n · Ad choices \n \n · Cookies\n \n · More\nWhat's on your mind?\nPhoto/video\nReel\nLive video\nFeatured\nManage\nOnline status indicator\nActive\nBhojanBari\nBh"}
+{"ts": "2026-12-17T10:14:54+00:00", "event": "voice_tool_call", "tool": "emotion_adapt", "args": {"action": "detect", "text": "লাগবে তো লাগেই অনেক কিছুই।"}}
+{"ts": "2026-12-17T10:14:54+00:00", "event": "voice_tool_result", "tool": "emotion_adapt", "result": "primary=neutral · confidence=0.00 · tone=neutral"}
+{"ts": "2026-12-17T10:23:49+00:00", "event": "voice_tool_call", "tool": "screen_process", "args": {"text": "User asked if I can hear. Assess if screen capture reveals any audio issue, otherwise just answer."}}
+{"ts": "2026-12-17T10:23:49+00:00", "event": "voice_tool_result", "tool": "screen_process", "result": "[VISION_ACTIVE] Screen captured and attached to this same exchange. Do not acknowledge and do not answer yet — the image is arriving with this result. Reply once, from what you actually see in it."}
+{"ts": "2026-12-17T10:23:57+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "action": "open_profile", "profile": "trial ai", "browser": "chrome"}}
+{"ts": "2026-12-17T10:23:58+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T10:24:07+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"browser": "chrome", "action": "play", "query": "Khalid Farhan video"}}
+{"ts": "2026-12-17T10:24:08+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Playing on YouTube now: Khalid Farhan video (https://www.youtube.com/watch?v=nzdrPrn-N9U). The video page is open and starts by itself — nothing else to do, do not click anything or ask the user for permission."}
+{"ts": "2026-12-17T10:41:16+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"profile": "trial ai", "action": "open_profile", "browser": "chrome", "url": "https://www.youtube.com"}}
+{"ts": "2026-12-17T10:41:18+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T10:41:29+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "click_video", "text": "Claude Opus 5.5 & Fable 5.2 (71 Million Tokens)"}}
+{"ts": "2026-12-17T10:41:30+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Claude Opus 5.5 & Fable 5.2 (71 Million Tokens)"}
+{"ts": "2026-12-17T10:41:31+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Claude Opus 5.5 & Fable 5.2 Free", "action": "click_video", "browser": "chrome"}}
+{"ts": "2026-12-17T10:41:31+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Already open and playing 'Use Claude Opus 5.5 & Fable 5.2 for FREE (71 Million Tokens Daily)'."}
+{"ts": "2026-12-17T10:41:39+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "skip_ad", "browser": "chrome"}}
+{"ts": "2026-12-17T10:41:39+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: the promotional ad was already skipped."}
+{"ts": "2026-12-17T10:42:30+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"playback_action": "pause", "action": "playback_action", "browser": "chrome"}}
+{"ts": "2026-12-17T10:42:30+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:47 / 3:20 (paused)."}
+{"ts": "2026-12-17T10:42:35+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "playback_action", "browser": "chrome", "playback_action": "resume"}}
+{"ts": "2026-12-17T10:42:35+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:47 / 3:20 (playing)."}
+{"ts": "2026-12-17T10:42:50+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "playback_action", "playback_action": "pause"}}
+{"ts": "2026-12-17T10:42:50+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:57 / 3:20 (paused)."}
+{"ts": "2026-12-17T11:03:22+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"profile": "trial ai", "browser": "chrome", "action": "open_profile", "url": "https://www.youtube.com"}}
+{"ts": "2026-12-17T11:03:23+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T11:03:31+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "A reset is coming", "browser": "chrome", "action": "click_video"}}
+{"ts": "2026-12-17T11:03:32+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: A reset is coming"}
+{"ts": "2026-12-17T11:03:34+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "A reset is coming", "browser": "chrome", "action": "click_video"}}
+{"ts": "2026-12-17T11:03:34+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: A reset is coming"}
+{"ts": "2026-12-17T11:03:35+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "'A reset is coming' thumbnail", "action": "screen_click"}}
+{"ts": "2026-12-17T11:03:40+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked ''A reset is coming' thumbnail' at (838, 719)"}
+{"ts": "2026-12-17T11:04:14+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "pause"}}
+{"ts": "2026-12-17T11:04:15+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Video now at 0:25 / 48:56 (paused)."}
+{"ts": "2026-12-17T11:04:17+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "new_tab"}}
+{"ts": "2026-12-17T11:04:17+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome."}
+{"ts": "2026-12-17T11:04:24+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "switch_tab", "title_contains": "YouTube", "browser": "chrome"}}
+{"ts": "2026-12-17T11:04:24+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Switched to tab: I Built a Website Just by Speaking With OpenAI Skydive! | Ch"}
+{"ts": "2026-12-17T11:04:24+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "resume"}}
+{"ts": "2026-12-17T11:04:25+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Video now at 0:25 / 48:56 (playing)."}
+{"ts": "2026-12-17T11:04:32+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "screenshot", "path": "screenshot.png"}}
+{"ts": "2026-12-17T11:04:33+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Saved screenshot to screenshot.png"}
+{"ts": "2026-12-17T11:05:37+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "new_tab", "browser": "chrome", "url": "https://www.facebook.com"}}
+{"ts": "2026-12-17T11:05:38+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome at https://www.facebook.com"}
+{"ts": "2026-12-17T11:05:48+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "profile picture in top left navigation bar", "action": "screen_click"}}
+{"ts": "2026-12-17T11:05:53+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'profile picture in top left navigation bar' at (35, 139)"}
+{"ts": "2026-12-17T11:05:55+00:00", "event": "voice_tool_call", "tool": "browser_autopilot", "args": {"goal": "Switch Facebook profile/page to কবিতামMD Nurnobi Islam", "browser": "chrome", "action": "run"}}
+{"ts": "2026-12-17T11:05:55+00:00", "event": "voice_tool_result", "tool": "browser_autopilot", "result": "[WORKING] Performing in Chrome right now: 'Switch Facebook profile/page to কবিতামMD Nurnobi Islam'. Reply naturally in 2–4 words in the user's language naming the task (e.g. 'কবিতা অ্যাকাউন্ট খুলছি।' or 'বাজেট ৫ ডলার দিচ্ছি।') and STOP. STRICTLY FORBIDDEN WORDS: NEVER say 'অটোমেশন', 'অটোমেশন শুরু করেছি', 'অটোমেশন অন করা আছে', 'অটোপাইলট', 'অটোমেটেড ব্রাউজার', 'অটোমেটিক প্রসেস', 'ব্যাকগ্রাউন্ডে কাজ চলছে', or 'বিশেষ টুল'!"}
+{"ts": "2026-12-17T11:06:01+00:00", "event": "voice_tool_call", "tool": "browser_autopilot", "args": {"instruction": "Click on the top-right profile icon, then click 'See all profiles', and then select the profile related to 'কবিতা' or 'MD Nurnobi Islam' to switch to it.", "action": "steer"}}
+{"ts": "2026-12-17T11:06:01+00:00", "event": "voice_tool_result", "tool": "browser_autopilot", "result": "[WORKING] Applying right now in Chrome: 'Click on the top-right profile icon, then click 'See all profiles', and then select the profile related to 'কবিতা' or 'MD Nurnobi Islam' to switch to it.'. Reply naturally in 2–4 words in the user's language (e.g. 'ঠিক করে দিচ্ছি।'). FORBIDDEN WORDS: NEVER say 'অটোমেশন', 'অটোপাইলট', 'অটোমেটেড ব্রাউজার', 'অটোমেটিক প্রসেস', or 'বিশেষ টুল'!"}
+{"ts": "2026-12-17T11:06:17+00:00", "event": "voice_tool_call", "tool": "browser_autopilot", "args": {"action": "steer", "instruction": "Click on the 'কবিতা' profile in the menu to complete the switch."}}
+{"ts": "2026-12-17T11:06:17+00:00", "event": "voice_tool_result", "tool": "browser_autopilot", "result": "[WORKING] Applying right now in Chrome: 'Click on the 'কবিতা' profile in the menu to complete the switch.'. Reply naturally in 2–4 words in the user's language (e.g. 'ঠিক করে দিচ্ছি।'). FORBIDDEN WORDS: NEVER say 'অটোমেশন', 'অটোপাইলট', 'অটোমেটেড ব্রাউজার', 'অটোমেটিক প্রসেস', or 'বিশেষ টুল'!"}
+{"ts": "2026-12-17T11:06:30+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "CapCut"}}
+{"ts": "2026-12-17T11:06:34+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened CapCut."}
+{"ts": "2026-12-17T11:06:41+00:00", "event": "voice_tool_call", "tool": "computer_settings", "args": {"action": "escape"}}
+{"ts": "2026-12-17T11:06:41+00:00", "event": "voice_tool_result", "tool": "computer_settings", "result": "Done: escape."}
+{"ts": "2026-12-17T11:06:41+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "browser": "chrome", "text": "Reels"}}
+{"ts": "2026-12-17T11:06:42+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Reels"}
+{"ts": "2026-12-17T11:06:53+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"direction": "down", "browser": "chrome", "action": "scroll", "amount": 500}}
+{"ts": "2026-12-17T11:06:53+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 500px in chrome."}
+{"ts": "2026-12-17T11:06:56+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"amount": 500, "direction": "down", "action": "scroll", "browser": "chrome"}}
+{"ts": "2026-12-17T11:06:56+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 500px in chrome."}
+{"ts": "2026-12-17T11:07:04+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "Calculator"}}
+{"ts": "2026-12-17T11:07:05+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened Calculator."}
+{"ts": "2026-12-17T11:07:12+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "button 5", "action": "screen_click"}}
+{"ts": "2026-12-17T11:07:17+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'button 5' at (1051, 431)"}
+{"ts": "2026-12-17T11:07:17+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "button 0", "action": "screen_click"}}
+{"ts": "2026-12-17T11:07:22+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'button 0' at (1022, 545)"}
+{"ts": "2026-12-17T11:07:22+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "button 0"}}
+{"ts": "2026-12-17T11:07:27+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'button 0' at (1023, 551)"}
+{"ts": "2026-12-17T11:07:27+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "button +", "action": "screen_click"}}
+{"ts": "2026-12-17T11:07:31+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'button +' at (1167, 501)"}
+{"ts": "2026-12-17T11:07:31+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "button 2"}}
+{"ts": "2026-12-17T11:07:36+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'button 2' at (1051, 502)"}
+{"ts": "2026-12-17T11:07:36+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "button 0"}}
+{"ts": "2026-12-17T11:07:41+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'button 0' at (1023, 551)"}
+{"ts": "2026-12-17T11:07:41+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "button 0", "action": "screen_click"}}
+{"ts": "2026-12-17T11:07:46+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'button 0' at (1023, 551)"}
+{"ts": "2026-12-17T11:07:46+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "button 0"}}
+{"ts": "2026-12-17T11:07:51+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'button 0' at (1022, 551)"}
+{"ts": "2026-12-17T11:07:51+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "button =", "action": "screen_click"}}
+{"ts": "2026-12-17T11:07:56+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'button =' at (1167, 551)"}
+{"ts": "2026-12-17T11:08:03+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "type", "text": "50+20="}}
+{"ts": "2026-12-17T11:08:04+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: 50+20="}
+{"ts": "2026-12-17T11:08:07+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "type", "text": "+30="}}
+{"ts": "2026-12-17T11:08:08+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: +30="}
+{"ts": "2026-12-17T11:08:10+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "type", "text": "+70="}}
+{"ts": "2026-12-17T11:08:11+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: +70="}
+{"ts": "2026-12-17T11:08:13+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"text": "+80=", "action": "type"}}
+{"ts": "2026-12-17T11:08:14+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: +80="}
+{"ts": "2026-12-17T11:08:18+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"text": "-200=", "action": "type"}}
+{"ts": "2026-12-17T11:08:18+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: -200="}
+{"ts": "2026-12-17T11:08:21+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"text": "/3=", "action": "type"}}
+{"ts": "2026-12-17T11:08:21+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Typed: /3="}
+{"ts": "2026-12-17T11:08:26+00:00", "event": "voice_tool_call", "tool": "computer_settings", "args": {"value": "Calculator", "action": "close_app"}}
+{"ts": "2026-12-17T11:08:26+00:00", "event": "voice_tool_result", "tool": "computer_settings", "result": "Done: close_app."}
+{"ts": "2026-12-17T11:08:35+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"direction": "down", "action": "scroll", "amount": 500, "browser": "chrome"}}
+{"ts": "2026-12-17T11:08:35+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 500px in chrome."}
+{"ts": "2026-12-17T11:08:45+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"direction": "down", "action": "scroll", "amount": 500, "browser": "chrome"}}
+{"ts": "2026-12-17T11:08:45+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 500px in chrome."}
+{"ts": "2026-12-17T11:08:55+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "selector": "div[aria-label=\"Next Reel\"]", "action": "click"}}
+{"ts": "2026-12-17T11:08:56+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found on active tab: div[aria-label=\"Next Reel\"] (did NOT click anything). [HINT: Do NOT guess CSS selectors on complex web apps — call browser_autopilot(action='run', goal='<what to click or do>') instead!]"}
+{"ts": "2026-12-17T11:08:58+00:00", "event": "voice_tool_call", "tool": "browser_autopilot", "args": {"goal": "Click the next video button on Facebook Reels", "browser": "chrome", "action": "run"}}
+{"ts": "2026-12-17T11:08:58+00:00", "event": "voice_tool_result", "tool": "browser_autopilot", "result": "[WORKING] Performing in Chrome right now: 'Click the next video button on Facebook Reels'. Reply naturally in 2–4 words in the user's language naming the task (e.g. 'কবিতা অ্যাকাউন্ট খুলছি।' or 'বাজেট ৫ ডলার দিচ্ছি।') and STOP. STRICTLY FORBIDDEN WORDS: NEVER say 'অটোমেশন', 'অটোমেশন শুরু করেছি', 'অটোমেশন অন করা আছে', 'অটোপাইলট', 'অটোমেটেড ব্রাউজার', 'অটোমেটিক প্রসেস', 'ব্যাকগ্রাউন্ডে কাজ চলছে', or 'বিশেষ টুল'!"}
+{"ts": "2026-12-17T11:09:07+00:00", "event": "voice_tool_call", "tool": "browser_autopilot", "args": {"instruction": "Click the next video button again on Facebook Reels.", "action": "steer"}}
+{"ts": "2026-12-17T11:09:07+00:00", "event": "voice_tool_result", "tool": "browser_autopilot", "result": "[WORKING] Applying right now in Chrome: 'Click the next video button again on Facebook Reels.'. Reply naturally in 2–4 words in the user's language (e.g. 'ঠিক করে দিচ্ছি।'). FORBIDDEN WORDS: NEVER say 'অটোমেশন', 'অটোপাইলট', 'অটোমেটেড ব্রাউজার', 'অটোমেটিক প্রসেস', or 'বিশেষ টুল'!"}
+{"ts": "2026-12-17T11:09:46+00:00", "event": "voice_tool_call", "tool": "browser_autopilot", "args": {"browser": "chrome", "action": "stop"}}
+{"ts": "2026-12-17T11:09:47+00:00", "event": "voice_tool_result", "tool": "browser_autopilot", "result": "Stopped web autopilot."}
+{"ts": "2026-12-17T11:09:57+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "new_tab", "url": "https://www.reddit.com", "browser": "chrome"}}
+{"ts": "2026-12-17T11:09:58+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome at https://www.reddit.com"}
+{"ts": "2026-12-17T11:10:07+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Popular", "action": "click", "browser": "chrome"}}
+{"ts": "2026-12-17T11:10:12+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: Popular"}
+{"ts": "2026-12-17T11:10:13+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "'Popular' icon in the top navigation"}}
+{"ts": "2026-12-17T11:10:18+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked ''Popular' icon in the top navigation' at (1254, 88)"}
+{"ts": "2026-12-17T11:10:30+00:00", "event": "voice_tool_call", "tool": "system_status", "args": {}}
+{"ts": "2026-12-17T11:10:30+00:00", "event": "voice_tool_result", "tool": "system_status", "result": "{'cpu_percent': 34.4, 'ram_percent': 81.9, 'ram_used_gb': 3.0, 'ram_total_gb': 8.0, 'cpu_temp_c': None, 'gpu_percent': None, 'uptime': '3h 36m', 'process_count': 461}"}
+{"ts": "2026-12-17T11:10:55+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"y": 27, "x": 1850, "action": "screen_click"}}
+{"ts": "2026-12-17T11:11:00+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked '' at (1262, 139)"}
+{"ts": "2026-12-17T11:11:20+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "new_tab", "incognito": true, "browser": "chrome"}}
+{"ts": "2026-12-17T11:11:20+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome."}
+{"ts": "2026-12-17T11:12:11+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_state"}}
+{"ts": "2026-12-17T11:12:11+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=chrome://newtab/; title=New Incognito tab; tabs=6"}
+{"ts": "2026-12-17T11:12:13+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"query": "top AI news today", "action": "search", "browser": "chrome"}}
+{"ts": "2026-12-17T11:12:13+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.google.com/search?q=top+AI+news+today in Google Chrome."}
+{"ts": "2026-12-17T11:12:39+00:00", "event": "voice_tool_call", "tool": "screen_process", "args": {"angle": "screen", "text": "What do you see on my screen?"}}
+{"ts": "2026-12-17T11:12:39+00:00", "event": "voice_tool_result", "tool": "screen_process", "result": "[VISION_ACTIVE] Screen captured and attached to this same exchange. Do not acknowledge and do not answer yet — the image is arriving with this result. Reply once, from what you actually see in it."}
+{"ts": "2026-12-17T11:12:59+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "CapCut"}}
+{"ts": "2026-12-17T11:13:03+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened CapCut."}
+{"ts": "2026-12-17T11:13:08+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.capcut.com", "action": "new_tab", "browser": "chrome"}}
+{"ts": "2026-12-17T11:13:08+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome at https://www.capcut.com"}
+{"ts": "2026-12-17T11:13:15+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "browser": "chrome", "text": "Try online"}}
+{"ts": "2026-12-17T11:13:16+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Try online"}
+{"ts": "2026-12-17T11:13:22+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "CapCut Google login button"}}
+{"ts": "2026-12-17T11:13:28+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'CapCut Google login button' at (1212, 248)"}
+{"ts": "2026-12-17T11:13:29+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "CapCut Google sign-in button"}}
+{"ts": "2026-12-17T11:13:34+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'CapCut Google sign-in button' at (999, 364)"}
+{"ts": "2026-12-17T11:13:47+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "User's Google account button for sign-in"}}
+{"ts": "2026-12-17T11:13:53+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'User's Google account button for sign-in' at (719, 333)"}
+{"ts": "2026-12-17T11:14:07+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Sign in continue button", "action": "screen_click"}}
+{"ts": "2026-12-17T11:14:12+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Sign in continue button' at (879, 435)"}
+{"ts": "2026-12-17T11:14:41+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "new_tab", "url": "https://www.poe.com", "browser": "chrome"}}
+{"ts": "2026-12-17T11:14:42+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome at https://www.poe.com"}
+{"ts": "2026-12-17T11:14:48+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Gemini button on Poe page", "action": "screen_click"}}
+{"ts": "2026-12-17T11:14:54+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Gemini button on Poe page' at (1019, 153)"}
+{"ts": "2026-12-17T11:14:54+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "Gemini-1.2-In-L..."}}
+{"ts": "2026-12-17T11:14:59+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Gemini-1.2-In-L...' at (930, 226)"}
+{"ts": "2026-12-17T11:14:59+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://gemini.google.com", "browser": "chrome", "action": "new_tab"}}
+{"ts": "2026-12-17T11:14:59+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome at https://gemini.google.com"}
+{"ts": "2026-12-17T11:15:10+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "click", "selector": "button[aria-label=\"Upload media\"]"}}
+{"ts": "2026-12-17T11:15:10+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Selector not found on active tab: button[aria-label=\"Upload media\"] (did NOT click anything)."}
+{"ts": "2026-12-17T11:15:12+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Google Gemini image upload icon", "action": "screen_click"}}
+{"ts": "2026-12-17T11:15:16+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Google Gemini image upload icon' at (1159, 67)"}
+{"ts": "2026-12-17T11:15:22+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "Image/media upload button in Gemini chat input"}}
+{"ts": "2026-12-17T11:15:27+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Image/media upload button in Gemini chat input' at (565, 461)"}
+{"ts": "2026-12-17T11:15:38+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.pinterest.com", "action": "new_tab"}}
+{"ts": "2026-12-17T11:15:38+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome at https://www.pinterest.com"}
+{"ts": "2026-12-17T11:15:48+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Pinterest Google sign-in overlay continue button", "action": "screen_click"}}
+{"ts": "2026-12-17T11:15:53+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Pinterest Google sign-in overlay continue button' at (1211, 266)"}
+{"ts": "2026-12-17T11:15:54+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Continue as Md Nurnobi button", "action": "screen_click"}}
+{"ts": "2026-12-17T11:16:00+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Continue as Md Nurnobi button' at (1211, 164)"}
+{"ts": "2026-12-17T11:16:00+00:00", "event": "voice_tool_call", "tool": "browser_autopilot", "args": {"goal": "Login to Pinterest with Google and search for 'boys outfit'", "action": "run", "browser": "chrome"}}
+{"ts": "2026-12-17T11:16:00+00:00", "event": "voice_tool_result", "tool": "browser_autopilot", "result": "[WORKING] Performing in Chrome right now: 'Login to Pinterest with Google and search for 'boys outfit''. Reply naturally in 2–4 words in the user's language naming the task (e.g. 'কবিতা অ্যাকাউন্ট খুলছি।' or 'বাজেট ৫ ডলার দিচ্ছি।') and STOP. STRICTLY FORBIDDEN WORDS: NEVER say 'অটোমেশন', 'অটোমেশন শুরু করেছি', 'অটোমেশন অন করা আছে', 'অটোপাইলট', 'অটোমেটেড ব্রাউজার', 'অটোমেটিক প্রসেস', 'ব্যাকগ্রাউন্ডে কাজ চলছে', or 'বিশেষ টুল'!"}
+{"ts": "2026-12-17T11:16:06+00:00", "event": "voice_tool_call", "tool": "browser_autopilot", "args": {"browser": "chrome", "action": "stop"}}
+{"ts": "2026-12-17T11:16:07+00:00", "event": "voice_tool_result", "tool": "browser_autopilot", "result": "Stopped web autopilot."}
+{"ts": "2026-12-17T11:16:08+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"query": "boys outfit", "text": "boys outfit", "selector": "input[name=\"q\"]", "browser": "chrome", "action": "type"}}
+{"ts": "2026-12-17T11:16:11+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find a field for: input[name=\"q\"]"}
+{"ts": "2026-12-17T11:16:19+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "input[name=\"q\"]", "action": "type", "text": "boys outfit", "browser": "chrome"}}
+{"ts": "2026-12-17T11:16:22+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find a field for: input[name=\"q\"]"}
+{"ts": "2026-12-17T11:16:23+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "type", "text": "boys outfit", "selector": "input[placeholder=\"Search\"]", "browser": "chrome"}}
+{"ts": "2026-12-17T11:16:24+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Typed into chrome."}
+{"ts": "2026-12-17T11:16:26+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"key": "enter", "action": "press"}}
+{"ts": "2026-12-17T11:16:27+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Pressed: enter"}
+{"ts": "2026-12-17T11:16:35+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"selector": "img", "index": 0, "browser": "chrome", "action": "click"}}
+{"ts": "2026-12-17T11:16:37+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked selector: img → active URL: https://www.pinterest.com/pin/1146025436457127453/"}
+{"ts": "2026-12-17T11:16:41+00:00", "event": "voice_tool_call", "tool": "file_processor", "args": {"action": "describe", "instruction": "Analyze this image in detail."}}
+{"ts": "2026-12-17T11:16:41+00:00", "event": "voice_tool_result", "tool": "file_processor", "result": "No file path provided."}
+{"ts": "2026-12-17T11:16:43+00:00", "event": "voice_tool_call", "tool": "screen_process", "args": {"angle": "screen", "text": "Analyze the opened Pinterest image in detail."}}
+{"ts": "2026-12-17T11:16:43+00:00", "event": "voice_tool_result", "tool": "screen_process", "result": "[VISION_ACTIVE] Screen captured and attached to this same exchange. Do not acknowledge and do not answer yet — the image is arriving with this result. Reply once, from what you actually see in it."}
+{"ts": "2026-12-17T11:18:08+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "url": "https://www.youtube.com", "action": "go_to"}}
+{"ts": "2026-12-17T11:18:08+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com in Google Chrome."}
+{"ts": "2026-12-17T11:18:19+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "close_tab", "browser": "chrome"}}
+{"ts": "2026-12-17T11:18:19+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Closed tab in Google Chrome."}
+{"ts": "2026-12-17T11:18:19+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"title_contains": "Pinterest", "action": "switch_tab", "browser": "chrome"}}
+{"ts": "2026-12-17T11:18:19+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No tab matches: 'Pinterest'"}
+{"ts": "2026-12-17T11:18:29+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "switch_tab", "title_contains": "YouTube"}}
+{"ts": "2026-12-17T11:18:29+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Switched to tab: I Built a Website Just by Speaking With OpenAI Skydive! | Ch"}
+{"ts": "2026-12-17T11:18:40+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "ইউনিভার্সিটি গেম", "action": "click", "browser": "chrome"}}
+{"ts": "2026-12-17T11:18:46+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked visually 'ইউনিভার্সিটি গেম' at (1149, 248) in chrome."}
+{"ts": "2026-12-17T11:19:09+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"playback_action": "pause", "action": "playback_action", "browser": "chrome"}}
+{"ts": "2026-12-17T11:19:10+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:15 / 46:39 (paused)."}
+{"ts": "2026-12-17T11:19:17+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"amount": 500, "action": "scroll", "direction": "up", "browser": "chrome"}}
+{"ts": "2026-12-17T11:19:17+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled up by 500px in chrome."}
+{"ts": "2026-12-17T11:19:21+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "playback_action", "browser": "chrome", "playback_action": "resume"}}
+{"ts": "2026-12-17T11:19:21+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:15 / 46:39 (playing)."}
+{"ts": "2026-12-17T11:19:27+00:00", "event": "voice_tool_call", "tool": "computer_settings", "args": {"action": "volume_down"}}
+{"ts": "2026-12-17T11:19:27+00:00", "event": "voice_tool_result", "tool": "computer_settings", "result": "Done: volume_down."}
+{"ts": "2026-12-17T11:19:42+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "playback_action": "pause", "action": "playback_action"}}
+{"ts": "2026-12-17T11:19:43+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:37 / 46:39 (paused)."}
+{"ts": "2026-12-17T11:19:45+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "playback_action", "browser": "chrome", "playback_action": "resume"}}
+{"ts": "2026-12-17T11:19:45+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:37 / 46:39 (playing)."}
+{"ts": "2026-12-17T11:19:56+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "playback_action", "browser": "chrome", "playback_action": "pause"}}
+{"ts": "2026-12-17T11:19:56+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:47 / 46:39 (paused)."}
+{"ts": "2026-12-17T11:19:58+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"playback_action": "pause", "action": "playback_action", "browser": "chrome"}}
+{"ts": "2026-12-17T11:19:58+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:47 / 46:39 (paused)."}
+{"ts": "2026-12-17T11:20:00+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"playback_action": "resume", "browser": "chrome", "action": "playback_action"}}
+{"ts": "2026-12-17T11:20:00+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:47 / 46:39 (playing)."}
+{"ts": "2026-12-17T11:20:12+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "playback_action", "playback_action": "pause", "browser": "chrome"}}
+{"ts": "2026-12-17T11:20:12+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:59 / 46:39 (paused)."}
+{"ts": "2026-12-17T11:20:14+00:00", "event": "voice_tool_call", "tool": "grounded", "args": {"action": "snapshot"}}
+{"ts": "2026-12-17T11:20:14+00:00", "event": "voice_tool_result", "tool": "grounded", "result": "Situational snapshot:\n  [verified 1.00] Thursday, December 17 2026, 05:20 PM +06\n  sources: system-clock/+06\n  [unknown 0.00] unknown location — no city provided and none stored in memory\n  [unknown 0.00] weather unknown — no city provided or stored"}
+{"ts": "2026-12-17T11:20:27+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"title_contains": "Pinterest", "browser": "chrome", "action": "switch_tab"}}
+{"ts": "2026-12-17T11:20:27+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No tab matches: 'Pinterest'"}
+{"ts": "2026-12-17T11:20:30+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "new_tab", "browser": "chrome"}}
+{"ts": "2026-12-17T11:20:31+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome."}
+{"ts": "2026-12-17T11:20:49+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "search", "engine": "google", "query": "Pinterest"}}
+{"ts": "2026-12-17T11:20:50+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.google.com/search?q=Pinterest in Google Chrome."}
+{"ts": "2026-12-17T11:20:55+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "click", "text": "Pinterest"}}
+{"ts": "2026-12-17T11:20:56+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Pinterest"}
+{"ts": "2026-12-17T11:21:12+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "go_to", "url": "https://darris.com", "browser": "chrome"}}
+{"ts": "2026-12-17T11:21:13+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://darris.com in Google Chrome."}
+{"ts": "2026-12-17T11:21:18+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"title_contains": "Pinterest", "action": "switch_tab", "browser": "chrome"}}
+{"ts": "2026-12-17T11:21:19+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No tab matches: 'Pinterest'"}
+{"ts": "2026-12-17T11:21:27+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "new_tab", "url": "https://www.pinterest.com"}}
+{"ts": "2026-12-17T11:21:27+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome at https://www.pinterest.com"}
+{"ts": "2026-12-17T11:21:33+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "first image in the grid", "action": "screen_click"}}
+{"ts": "2026-12-17T11:21:39+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'first image in the grid' at (214, 481)"}
+{"ts": "2026-12-17T11:21:44+00:00", "event": "voice_tool_call", "tool": "screen_process", "args": {"text": "Analyze this image carefully.", "angle": "screen"}}
+{"ts": "2026-12-17T11:21:44+00:00", "event": "voice_tool_result", "tool": "screen_process", "result": "[VISION_ACTIVE] Screen captured and attached to this same exchange. Do not acknowledge and do not answer yet — the image is arriving with this result. Reply once, from what you actually see in it."}
+{"ts": "2026-12-17T11:22:12+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "switch_tab", "browser": "chrome", "title_contains": "Gemini"}}
+{"ts": "2026-12-17T11:22:12+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Switched to tab: Google Gemini"}
+{"ts": "2026-12-17T11:22:21+00:00", "event": "voice_tool_call", "tool": "ai_site", "args": {"action": "ask", "site": "gemini", "prompt": "Generate an image of a young man with a stylish haircut, wearing black sunglasses. He is dressed in a plain white t-shirt, layered with an open, long-sleeved beige casual shirt. He is also wearing flat-front black casual trousers and clean white trainers. He standing casually in an effortless posture against a textured concrete wall, next to some black, vertically-slatted window shutters and a slightly blurred green plant in the background, under natural daytime lighting. The overall mood is cool, modern, and effortless."}}
+{"ts": "2026-12-17T11:22:31+00:00", "event": "voice_tool_result", "tool": "ai_site", "result": "[Gemini] response:\nGemini\nNew chat\nLibrary\nImages\nScheduled\nStudents\nMore\nNotebooks\nNew notebook\nAll\nসাধারণ কুশল বিনিময়\nCreate a highly realistic Facebook marketing poster for HisabEasy. Concept: POV (Point of View) Scene: First-person perspective. The viewer is sitting at a business desk and looking down at the table from their own eyes. Visible on the desk: - A smartphone showing a clean business dashboard - A few invoices - A notebook with handwritten sales records - A calculator - A cup of tea In the background: A busy business environment softly blurred. Not a specific shop type. It shou"}
+{"ts": "2026-12-17T11:22:33+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "selector": "div[contenteditable=\"true\"]", "text": "Generate an image of a young man with a casual, fashionable style, standing outdoors. He should be wearing an open beige button-down shirt over a plain white t-shirt, paired with black pants and white sneakers. He is also wearing black sunglasses and a watch. The background should feature black metal grilles or louvered windows, with some green plants visibly creating contrast. The lighting should be natural, and the overall mood should be relaxed and cool.", "action": "type"}}
+{"ts": "2026-12-17T11:22:34+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Typed into chrome."}
+{"ts": "2026-12-17T11:22:40+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "text": "Images", "browser": "chrome"}}
+{"ts": "2026-12-17T11:22:41+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Images"}
+{"ts": "2026-12-17T11:22:57+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Generate an image of a young man with a casual, fashionable style, standing outdoors. He should be wearing an open beige button-down shirt over a plain white t-shirt, paired with black pants and white sneakers. He is also wearing black sunglasses and a watch. The background should feature black metal grilles or louvered windows, with some green plants visibly creating contrast. The lighting should be natural, and the overall mood should be relaxed and cool.", "browser": "chrome", "action": "type"}}
+{"ts": "2026-12-17T11:22:58+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Typed into chrome."}
+{"ts": "2026-12-17T11:23:07+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "press", "key": "Enter"}}
+{"ts": "2026-12-17T11:23:08+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Pressed: enter"}
+{"ts": "2026-12-17T11:23:43+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "click", "text": "New chat"}}
+{"ts": "2026-12-17T11:23:44+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: New chat"}
+{"ts": "2026-12-17T11:23:46+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "text": "Images", "action": "click"}}
+{"ts": "2026-12-17T11:23:46+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Images"}
+{"ts": "2026-12-17T11:23:48+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "A full-body, realistic, color photo of an East Asian young man. He is wearing black, slim-fit casual pants paired with pristine white sneakers. On top, he wears a crisp, plain white crew-neck t-shirt layered under an unbuttoned, classic beige long-sleeve casual shirt. He is also wearing classic dark sunglasses and a simple wristwatch. He stands outdoors on a concrete sidewalk next to a building facade featuring prominent dark horizontal metal louvers. Lush green plants are visible, creating a strong color contrast against the neutral tones. The scene is illuminated by natural daylight, casting realistic shadows. The man’s pose is relaxed yet confident, similar to the provided reference image.", "browser": "chrome", "action": "type"}}
+{"ts": "2026-12-17T11:23:49+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Typed into chrome."}
+{"ts": "2026-12-17T11:23:51+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "press", "browser": "chrome", "key": "Enter"}}
+{"ts": "2026-12-17T11:23:51+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Pressed: enter"}
+{"ts": "2026-12-17T11:24:27+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "text": "A full-body, realistic, color photo of an East Asian young man. He is wearing black, slim-fit casual pants paired with pristine white sneakers. On top, he wears a crisp, plain white crew-neck t-shirt layered under an unbuttoned, classic beige long-sleeve casual shirt. He is also wearing classic dark sunglasses and a simple wristwatch. He stands outdoors on a concrete sidewalk next to a building facade featuring prominent dark horizontal metal louvers. Lush green plants are visible, creating a strong color contrast against the neutral tones. The scene is illuminated by natural daylight, casting realistic shadows. The man’s pose is relaxed yet confident, similar to the provided reference image.", "action": "click"}}
+{"ts": "2026-12-17T11:24:34+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked visually 'A full-body, realistic, color photo of an East Asian young man. He is wearing black, slim-fit casual pants paired with pristine white sneakers. On top, he wears a crisp, plain white crew-neck t-shirt layered under an unbuttoned, classic beige long-sleeve casual shirt. He is also wearing classic dark sunglasses and a simple wristwatch. He stands outdoors on a concrete sidewalk next to a building facade featuring prominent dark horizontal metal louvers. Lush green plants are visible, creating a strong color contrast against the neutral tones. The scene is illuminated by natural"}
+{"ts": "2026-12-17T11:48:24+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "open_profile", "url": "https://www.youtube.com", "profile": "trial ai"}}
+{"ts": "2026-12-17T11:48:26+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T11:48:41+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click_video", "browser": "chrome", "text": "Khalid Farhan"}}
+{"ts": "2026-12-17T11:48:43+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Khalid Farhan"}
+{"ts": "2026-12-17T11:48:51+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"index": 1, "browser": "chrome", "action": "click_video"}}
+{"ts": "2026-12-17T11:48:53+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED: clicked 'Farhan's Videos', but browser URL is still 'https://www.youtube.com/watch?v=sthcdUAsGPA&list=PLiIDeIZhOYXbc-pICtbXopFs42ynURbh8' (not a /watch?v= page). Do NOT claim the video is playing."}
+{"ts": "2026-12-17T11:49:45+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "switch_tab", "title_contains": "YouTube", "profile": "trial ai"}}
+{"ts": "2026-12-17T11:49:46+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Switched to tab: The Unity Tutorial For Complete Beginners - YouTube"}
+{"ts": "2026-12-17T11:49:59+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Let's build GPT: from scratch, in code, spelled out.", "browser": "chrome", "action": "click"}}
+{"ts": "2026-12-17T11:50:00+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Let's build GPT: from scratch, in code, spelled out."}
+{"ts": "2026-12-17T11:50:08+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "seek", "offset": "+5m"}}
+{"ts": "2026-12-17T11:50:08+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Video now at 5:07 / 1:56:20 (playing)."}
+{"ts": "2026-12-17T11:50:25+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "seek", "position": "30:00"}}
+{"ts": "2026-12-17T11:50:25+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Video now at 30:00 / 1:56:20 (playing)."}
+{"ts": "2026-12-17T11:50:34+00:00", "event": "voice_tool_call", "tool": "youtube_video", "args": {"action": "pause"}}
+{"ts": "2026-12-17T11:50:34+00:00", "event": "voice_tool_result", "tool": "youtube_video", "result": "Video now at 30:08 / 1:56:20 (paused)."}
+{"ts": "2026-12-17T11:51:02+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "mouse_position"}}
+{"ts": "2026-12-17T11:51:02+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Mouse at (142, 499) on 1440x900 screen"}
+{"ts": "2026-12-17T11:51:14+00:00", "event": "voice_tool_call", "tool": "semantic_recall", "args": {"query": "re-generation"}}
+{"ts": "2026-12-17T11:51:15+00:00", "event": "voice_tool_result", "tool": "semantic_recall", "result": "Top 5 semantic hits for 're-generation':\n  [memory/notes/manual_targeting_fix_needed] (vector 0.57) notes/manual_targeting_fix_needed: true\n  [memory/notes/manual_budget_fix_needed] (vector 0.57) notes/manual_budget_fix_needed: true\n  [lessons/2026-12-14:Selector-based click attempts in Chrome ] (vector 0.55) Selector-based click attempts in Chrome timed out, suggesting the 'a#video-title-link' selector was invalid or absent.\n  [memory/identity/language] (vector 0.55) identity/language: Korean\n  [lessons/2026-12-16:Save important user preferences like mem] (vector 0.54) Save important user pre"}
+{"ts": "2026-12-17T15:14:02+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"profile": "trial ai", "action": "open_profile", "url": "https://www.youtube.com", "browser": "chrome"}}
+{"ts": "2026-12-17T15:14:05+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T15:14:12+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "scroll_down", "browser": "chrome", "amount": 500}}
+{"ts": "2026-12-17T15:14:12+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Browser action 'scroll_down' is not supported via AppleScript on your running chrome (and I will not open a separate ghost browser window). Use a supported verb (go_to, search, click, type, press, scroll, seek_video, skip_ad, close_tab, switch_tab) or computer_control."}
+{"ts": "2026-12-17T15:14:13+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"direction": "down", "amount": 5, "action": "scroll"}}
+{"ts": "2026-12-17T15:14:13+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Scrolled down ×5"}
+{"ts": "2026-12-17T15:14:22+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "click", "text": "OpenAI SkyLine পিক্সেল নিয়ে সরাসরি আজব..."}}
+{"ts": "2026-12-17T15:14:29+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked visually 'OpenAI SkyLine পিক্সেল নিয়ে সরাসরি আজব...' at (457, 668) in chrome."}
+{"ts": "2026-12-17T15:14:41+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click_video", "browser": "chrome", "text": "Ali Hossen"}}
+{"ts": "2026-12-17T15:14:43+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Ali Hossen"}
+{"ts": "2026-12-17T15:15:45+00:00", "event": "voice_tool_call", "tool": "open_app", "args": {"app_name": "Chrome"}}
+{"ts": "2026-12-17T15:15:46+00:00", "event": "voice_tool_result", "tool": "open_app", "result": "Opened Chrome."}
+{"ts": "2026-12-17T15:15:50+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "'trial AI' profile card"}}
+{"ts": "2026-12-17T15:15:55+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Element not found on screen: ''trial AI' profile card'"}
+{"ts": "2026-12-17T15:15:55+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "open_profile", "profile": "trial ai", "browser": "chrome"}}
+{"ts": "2026-12-17T15:15:57+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53)."}
+{"ts": "2026-12-17T15:16:02+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "url": "https://www.youtube.com", "profile": "trial ai", "action": "go_to"}}
+{"ts": "2026-12-17T15:16:03+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T15:16:10+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "I Recreated Video Games in Real Life", "action": "click_video", "browser": "chrome"}}
+{"ts": "2026-12-17T15:16:13+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: I Recreated Video Games in Real Life"}
+{"ts": "2026-12-17T15:17:03+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "action": "open_profile", "profile": "trial ai", "browser": "chrome"}}
+{"ts": "2026-12-17T15:17:05+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T15:17:07+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "open_profile", "profile": "trial ai", "browser": "chrome", "url": "https://www.youtube.com"}}
+{"ts": "2026-12-17T15:17:07+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T15:17:21+00:00", "event": "voice_tool_call", "tool": "web_search", "args": {"query": "\"Aankhon Mein Teri Ajab Si Ajab Si Adaayein Hain\" movie name"}}
+{"ts": "2026-12-17T15:17:27+00:00", "event": "voice_tool_result", "tool": "web_search", "result": "Search results for: \"Aankhon Mein Teri Ajab Si Ajab Si Adaayein Hain\" movie name\n\n1. \"Aankho Mein Teri Ajab Si Adaayein Hai\" - Full Lyrics Song ...\n   Jul 8, 2023 · Enjoy the mesmerizing song \"Aankho Mein Teri Ajab Si Adaayein Hai\" from the blockbuster Bollywood movie \"Om Shanti Om\" featuring the iconic duo Shahrukh Khan and Deepika Padukone.\n   Source: https://www.youtube.com/watch?v=BjiCiQkEHHQ\n\n2. Lyrics: Aankhon Mein Teri Ajab Si | Om Shanti Om - YouTubeAankhon Mein Teri Ajab Si Ajab Si Adaayein Hai - आँखों में ...puranacinema | Aankhon Mein Teri Ajab Si Ajab Si Adaayein Hai ...Aankhon Mei"}
+{"ts": "2026-12-17T15:17:28+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "query": "Khalid Farhan", "action": "click_video"}}
+{"ts": "2026-12-17T15:17:30+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Khalid Farhan"}
+{"ts": "2026-12-17T15:17:37+00:00", "event": "voice_tool_call", "tool": "video_player", "args": {"source": "Pillow", "action": "play"}}
+{"ts": "2026-12-17T15:17:37+00:00", "event": "voice_tool_result", "tool": "video_player", "result": "status=opening source=Pillow"}
+{"ts": "2026-12-17T15:18:11+00:00", "event": "voice_tool_call", "tool": "save_memory", "args": {"category": "identity", "value": "Bengali", "key": "language"}}
+{"ts": "2026-12-17T15:18:34+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "open_profile", "profile": "trial ai", "browser": "chrome", "url": "https://www.youtube.com"}}
+{"ts": "2026-12-17T15:18:36+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T15:18:44+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "engine": "youtube", "query": "MrBeast start video", "action": "search"}}
+{"ts": "2026-12-17T15:18:44+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com/results?search_query=MrBeast+start+video in Google Chrome."}
+{"ts": "2026-12-17T15:18:52+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"index": 1, "browser": "chrome", "action": "click_video"}}
+{"ts": "2026-12-17T15:18:54+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED: clicked 'I Recreated Video Games in Real Life', but browser URL is still 'https://www.youtube.com/watch?v=hUYP14z7zOQ' (not a /watch?v= page). Do NOT claim the video is playing."}
+{"ts": "2026-12-17T15:18:59+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "text": "I Recreated Video Games in Real Life", "action": "click_video"}}
+{"ts": "2026-12-17T15:19:00+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Already open and playing 'I Recreated Video Games in Real Life'."}
+{"ts": "2026-12-17T15:19:05+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "new_tab", "browser": "chrome"}}
+{"ts": "2026-12-17T15:19:06+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome."}
+{"ts": "2026-12-17T15:19:11+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"engine": "youtube", "query": "Minecraft video", "browser": "chrome", "action": "search"}}
+{"ts": "2026-12-17T15:19:12+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com/results?search_query=Minecraft+video in Google Chrome."}
+{"ts": "2026-12-17T15:19:41+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "click_video", "index": 1}}
+{"ts": "2026-12-17T15:19:44+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED: clicked 'The ENTIRE History of Egypt in 21 Minutes', but browser URL is still 'https://www.youtube.com/watch?v=sa7JClIvn-E' (not a /watch?v= page). Do NOT claim the video is playing."}
+{"ts": "2026-12-17T15:19:51+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "The ENTIRE History of Egypt in 21 Minutes", "browser": "chrome", "action": "click_video"}}
+{"ts": "2026-12-17T15:19:51+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: The ENTIRE History of Egypt in 21 Minutes"}
+{"ts": "2026-12-17T15:19:52+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "thumbnail of The ENTIRE History of Egypt in 21 Minutes video", "action": "screen_click"}}
+{"ts": "2026-12-17T15:19:58+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'thumbnail of The ENTIRE History of Egypt in 21 Minutes video' at (529, 545)"}
+{"ts": "2026-12-17T15:19:58+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "First video thumbnail on YouTube search results"}}
+{"ts": "2026-12-17T15:20:04+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Element not found on screen: 'First video thumbnail on YouTube search results'"}
+{"ts": "2026-12-17T15:20:04+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "First search result video card for The ENTIRE History of Egypt in 21 Minutes"}}
+{"ts": "2026-12-17T15:20:10+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'First search result video card for The ENTIRE History of Egypt in 21 Minutes' at (529, 464)"}
+{"ts": "2026-12-17T15:20:10+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "first video on the youtube results page"}}
+{"ts": "2026-12-17T15:20:17+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'first video on the youtube results page' at (838, 402)"}
+{"ts": "2026-12-17T15:20:17+00:00", "event": "voice_tool_call", "tool": "computer_settings", "args": {"action": "pause_video"}}
+{"ts": "2026-12-17T15:20:17+00:00", "event": "voice_tool_result", "tool": "computer_settings", "result": "Done: pause_video."}
+{"ts": "2026-12-17T15:20:38+00:00", "event": "voice_tool_call", "tool": "computer_settings", "args": {"action": "pause_video"}}
+{"ts": "2026-12-17T15:20:39+00:00", "event": "voice_tool_result", "tool": "computer_settings", "result": "Done: pause_video."}
+{"ts": "2026-12-17T15:20:42+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "new_tab", "browser": "chrome"}}
+{"ts": "2026-12-17T15:20:43+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened new tab in Google Chrome."}
+{"ts": "2026-12-17T15:24:22+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "skip_ad"}}
+{"ts": "2026-12-17T15:24:24+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED to dismiss the ad: found 'Skip' at (2735, 416) and attempted to click it, but the ad is STILL playing. Tell the user honestly that the ad could not be skipped (check macOS Accessibility permission for real mouse clicks)."}
+{"ts": "2026-12-17T15:24:36+00:00", "event": "voice_tool_call", "tool": "computer_settings", "args": {"action": "open_settings", "value": "accessibility"}}
+{"ts": "2026-12-17T15:24:36+00:00", "event": "voice_tool_result", "tool": "computer_settings", "result": "Done: open_settings."}
+{"ts": "2026-12-17T15:25:11+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Chrome application icon in Accessibility settings list", "action": "screen_find"}}
+{"ts": "2026-12-17T15:25:17+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "425,625"}
+{"ts": "2026-12-17T15:25:17+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_state"}}
+{"ts": "2026-12-17T15:25:17+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/watch?v=hUYP14z7zOQ; title=(22) I Recreated Video Games in Real Life - YouTube; tabs=3"}
+{"ts": "2026-12-17T15:25:35+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Chrome app icon in file opener window", "action": "screen_find"}}
+{"ts": "2026-12-17T15:25:39+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "563,852"}
+{"ts": "2026-12-17T15:25:49+00:00", "event": "voice_tool_call", "tool": "screen_process", "args": {"text": "Find the Chrome application in the current window.", "angle": "screen"}}
+{"ts": "2026-12-17T15:25:49+00:00", "event": "voice_tool_result", "tool": "screen_process", "result": "[VISION_ACTIVE] Screen captured and attached to this same exchange. Do not acknowledge and do not answer yet — the image is arriving with this result. Reply once, from what you actually see in it."}
+{"ts": "2026-12-17T15:26:18+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"y": 955, "action": "click", "x": 550}}
+{"ts": "2026-12-17T15:26:18+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked (550, 955) [left]"}
+{"ts": "2026-12-17T15:26:29+00:00", "event": "voice_tool_call", "tool": "screen_process", "args": {"text": "Please analyze the screen to see what is currently displayed, focusing on what opened after I clicked the Chrome icon.", "angle": "screen"}}
+{"ts": "2026-12-17T15:26:29+00:00", "event": "voice_tool_result", "tool": "screen_process", "result": "[VISION_ACTIVE] Screen captured and attached to this same exchange. Do not acknowledge and do not answer yet — the image is arriving with this result. Reply once, from what you actually see in it."}
+{"ts": "2026-12-17T15:42:27+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "browser": "chrome", "action": "go_to", "profile": "trial ai"}}
+{"ts": "2026-12-17T15:42:29+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T15:42:37+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"direction": "down", "action": "scroll", "amount": 500, "browser": "chrome"}}
+{"ts": "2026-12-17T15:42:37+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 500px in chrome."}
+{"ts": "2026-12-17T15:42:39+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"direction": "down", "browser": "chrome", "profile": "trial ai", "action": "auto_scroll", "speed": "medium"}}
+{"ts": "2026-12-17T15:42:39+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: started continuous smooth scrolling down (medium) in chrome. It will keep scrolling until you say stop."}
+{"ts": "2026-12-17T15:42:45+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "stop_scroll", "browser": "chrome", "profile": "trial ai"}}
+{"ts": "2026-12-17T15:42:45+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Stopped scrolling."}
+{"ts": "2026-12-17T15:42:53+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "search", "engine": "youtube", "profile": "trial ai", "browser": "chrome", "query": "surviving 24 hour mr beast"}}
+{"ts": "2026-12-17T15:42:55+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com/results?search_query=surviving+24+hour+mr+beast."}
+{"ts": "2026-12-17T15:42:56+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "MrBeast video \"I Survived 24 Hours In The Most Humiliating Place\""}}
+{"ts": "2026-12-17T15:43:01+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Element not found on screen: 'MrBeast video \"I Survived 24 Hours In The Most Humiliating Place\"'"}
+{"ts": "2026-12-17T15:43:05+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"profile": "trial ai", "browser": "chrome", "index": 1, "action": "click_video"}}
+{"ts": "2026-12-17T15:43:07+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED: clicked 'Surviving 24 Hours Straight In A Desert', but browser URL is still 'https://www.youtube.com/watch?v=Ooke4YZv8Ts' (not a /watch?v= page). Do NOT claim the video is playing."}
+{"ts": "2026-12-17T15:43:16+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "profile": "trial ai", "action": "go_to", "url": "https://www.youtube.com/watch?v=Ooke4YZv8Ts"}}
+{"ts": "2026-12-17T15:43:18+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com/watch?v=Ooke4YZv8Ts."}
+{"ts": "2026-12-17T15:44:39+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "go_to", "browser": "chrome", "url": "https://www.youtube.com"}}
+{"ts": "2026-12-17T15:44:40+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.youtube.com"}
+{"ts": "2026-12-17T15:44:49+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "MrBeast", "selector": "input#search", "browser": "chrome", "action": "type"}}
+{"ts": "2026-12-17T15:44:50+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Typed into chrome."}
+{"ts": "2026-12-17T15:44:50+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "press", "browser": "chrome", "key": "Enter"}}
+{"ts": "2026-12-17T15:44:51+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Pressed: enter"}
+{"ts": "2026-12-17T15:44:59+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click", "browser": "chrome", "selector": "a[href=\"/@MrBeast\"]"}}
+{"ts": "2026-12-17T15:45:01+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked selector: a[href=\"/@MrBeast\"] ('Go to channel MrBeast') → active URL: https://www.youtube.com/@MrBeast"}
+{"ts": "2026-12-17T15:45:08+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"index": 1, "browser": "chrome", "action": "click_video", "sort": "popular"}}
+{"ts": "2026-12-17T15:45:15+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED: clicked '$456,000 Squid Game In Real Life!', but browser URL is still 'https://www.youtube.com/watch?v=0e3GPea1Tyg' (not a /watch?v= page). Do NOT claim the video is playing."}
+{"ts": "2026-12-17T15:45:16+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"sort": "popular", "browser": "chrome", "action": "click_video", "index": 1}}
+{"ts": "2026-12-17T15:45:23+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED: clicked '$456,000 Squid Game In Real Life!', but browser URL is still 'https://www.youtube.com/watch?v=0e3GPea1Tyg' (not a /watch?v= page). Do NOT claim the video is playing."}
+{"ts": "2026-12-17T15:45:30+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "click_video", "index": 1, "sort": "popular"}}
+{"ts": "2026-12-17T15:45:37+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED: clicked '$456,000 Squid Game In Real Life!', but browser URL is still 'https://www.youtube.com/watch?v=0e3GPea1Tyg' (not a /watch?v= page). Do NOT claim the video is playing."}
+{"ts": "2026-12-17T15:46:07+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"sort": "popular", "index": 1, "action": "click_video", "browser": "chrome"}}
+{"ts": "2026-12-17T15:46:15+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED: clicked '', but browser URL is still 'https://www.youtube.com/watch?v=KUN5Uf9mObQ' (not a /watch?v= page). Do NOT claim the video is playing."}
+{"ts": "2026-12-17T15:46:28+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"index": 1, "sort": "popular", "browser": "chrome", "action": "click_video"}}
+{"ts": "2026-12-17T15:46:35+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED: clicked 'Arabic Kuthu - Video Song | Beast | Thalapathy Vijay | Pooja Hegde | Sun Pictures | Nelson | Anirudh', but browser URL is still 'https://www.youtube.com/watch?v=KUN5Uf9mObQ' (not a /watch?v= page). Do NOT claim the video is playing."}
+{"ts": "2026-12-17T15:46:51+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_state"}}
+{"ts": "2026-12-17T15:46:52+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/watch?v=KUN5Uf9mObQ; title=Arabic Kuthu - Video Song | Beast | Thalapathy Vijay | Pooja Hegde | Sun Pictures | Nelson | Anirudh; tabs=0"}
+{"ts": "2026-12-17T16:08:19+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "browser": "chrome", "action": "go_to"}}
+{"ts": "2026-12-17T16:08:20+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened in chrome: https://www.youtube.com"}
+{"ts": "2026-12-17T16:08:42+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "'dev' profile card", "action": "screen_click"}}
+{"ts": "2026-12-17T16:08:56+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked ''dev' profile card' at (1381, 87)"}
+{"ts": "2026-12-17T16:08:56+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"direction": "down", "browser": "chrome", "action": "auto_scroll", "speed": "medium"}}
+{"ts": "2026-12-17T16:08:56+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: started continuous smooth scrolling down (medium) in chrome. It will keep scrolling until you say stop."}
+{"ts": "2026-12-17T16:09:01+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "stop_scroll"}}
+{"ts": "2026-12-17T16:09:01+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Stopped scrolling."}
+{"ts": "2026-12-17T16:09:10+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "get_text", "browser": "chrome"}}
+{"ts": "2026-12-17T16:09:11+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Custom feed\nAll\nMusic\nNews\nAI\nGaming\nMixes\nPodcasts\nLive\nGopal Bhar\nE-Commerce\nInventions\nTelephones\nComputer Hardware\nDramedy\nIndian pop music\nTourism\nAsian music\nRecently uploaded\nWatched\nNew to you\n27:38\nএশিয়ার বাইরে সবচেয়ে বড় মেগাসিটিতে..\nNadir On The Go - Bangla\n50K\n4h ago\n43:50\nIs AI Humanity’s Last Invention? | Artificial Intelligence Documentary | Voice of Dhaka\nVOICE OF DHAKA\nand Dhaka Metro\n4.8K\n2h ago\n13:58\n৩,২০০ মেসেজ যেভাবে AI-কে দিয়ে রিপ্লাই করালাম\nTanmoy Dutta and 3 more\n2.5K\n2d ago\n24:54\nElon Musk শূন্য থেকে ট্রিলিয়ন ডলারের সাম্রাজ্য!  Rise & Fall\nKawsar Sarker\n7.2K\n1d ago"}
+{"ts": "2026-12-17T16:09:15+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "index": 1, "action": "click_video"}}
+{"ts": "2026-12-17T16:09:17+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: video #1 'I Found Where H&M and Zara’s Cheapest Clothes Are Made 🇧🇩' is open at https://www.youtube.com/watch?v=OAAfL-0BE-c. Auto-ad-skipper is active."}
+{"ts": "2026-12-17T16:09:45+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "playback_action", "playback_action": "pause"}}
+{"ts": "2026-12-17T16:09:46+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:24 / 8:15 (paused)."}
+{"ts": "2026-12-17T16:09:46+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"profile": "trial ai", "browser": "chrome", "action": "open_profile"}}
+{"ts": "2026-12-17T16:09:49+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53)."}
+{"ts": "2026-12-17T16:09:55+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "playback_action", "playback_action": "resume"}}
+{"ts": "2026-12-17T16:09:56+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:24 / 8:15 (playing)."}
+{"ts": "2026-12-17T16:10:05+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "playback_action": "pause", "action": "playback_action"}}
+{"ts": "2026-12-17T16:10:06+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:35 / 8:15 (paused)."}
+{"ts": "2026-12-17T16:10:06+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "new_tab", "profile": "trial ai", "url": "https://www.youtube.com", "browser": "chrome"}}
+{"ts": "2026-12-17T16:10:08+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T16:10:08+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "playback_action", "playback_action": "pause"}}
+{"ts": "2026-12-17T16:10:08+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:35 / 8:15 (paused)."}
+{"ts": "2026-12-17T16:10:08+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "action": "go_to", "browser": "chrome", "profile": "trial ai"}}
+{"ts": "2026-12-17T16:10:09+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T16:10:18+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "scroll_down"}}
+{"ts": "2026-12-17T16:10:18+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Browser action 'scroll_down' is not supported via AppleScript on your running chrome (and I will not open a separate ghost browser window). Use a supported verb (go_to, search, click, type, press, scroll, seek_video, skip_ad, close_tab, switch_tab) or computer_control."}
+{"ts": "2026-12-17T16:10:31+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"speed": "medium", "browser": "chrome", "direction": "down", "action": "auto_scroll"}}
+{"ts": "2026-12-17T16:10:31+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: started continuous smooth scrolling down (medium) in chrome. It will keep scrolling until you say stop."}
+{"ts": "2026-12-17T16:10:31+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "close_tab"}}
+{"ts": "2026-12-17T16:10:31+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Closed tab in Google Chrome."}
+{"ts": "2026-12-17T16:10:38+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"url": "https://www.youtube.com", "action": "go_to", "browser": "chrome"}}
+{"ts": "2026-12-17T16:10:38+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Opened https://www.youtube.com in Google Chrome."}
+{"ts": "2026-12-17T16:10:43+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "scroll", "amount": 500, "browser": "chrome", "direction": "down"}}
+{"ts": "2026-12-17T16:10:43+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 500px in chrome."}
+{"ts": "2026-12-17T16:10:52+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"speed": "medium", "direction": "down", "browser": "chrome", "action": "auto_scroll"}}
+{"ts": "2026-12-17T16:10:52+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: started continuous smooth scrolling down (medium) in chrome. It will keep scrolling until you say stop."}
+{"ts": "2026-12-17T16:11:00+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "stop_scroll", "browser": "chrome"}}
+{"ts": "2026-12-17T16:11:00+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No active auto-scroll to stop."}
+{"ts": "2026-12-17T16:11:13+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Surviving 24 Hours On A Deserted Island", "browser": "chrome", "action": "click_video"}}
+{"ts": "2026-12-17T16:11:15+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: Surviving 24 Hours On A Deserted Island"}
+{"ts": "2026-12-17T16:11:58+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "skip_ad", "browser": "chrome"}}
+{"ts": "2026-12-17T16:12:00+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED to dismiss the ad: found 'Skip' at (947, 462) and attempted to click it, but the ad is STILL playing. Tell the user honestly that the ad could not be skipped (check macOS Accessibility permission for real mouse clicks)."}
+{"ts": "2026-12-17T16:12:02+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "skip_ad", "browser": "chrome"}}
+{"ts": "2026-12-17T16:12:05+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED to dismiss the ad: found 'Skip' at (947, 462) and attempted to click it, but the ad is STILL playing. Tell the user honestly that the ad could not be skipped (check macOS Accessibility permission for real mouse clicks)."}
+{"ts": "2026-12-17T16:12:19+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_state"}}
+{"ts": "2026-12-17T16:12:20+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/watch?v=lBYC4_Lccjw; title=Surviving 24 Hours On A Deserted Island - YouTube; tabs=2"}
+{"ts": "2026-12-17T16:12:26+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click_video", "text": "4.9M views", "browser": "chrome"}}
+{"ts": "2026-12-17T16:12:26+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: 4.9M views"}
+{"ts": "2026-12-17T16:12:27+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "middle right sidebar video thumbnail, 4.9M views", "action": "screen_click"}}
+{"ts": "2026-12-17T16:12:34+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'middle right sidebar video thumbnail, 4.9M views' at (1150, 563)"}

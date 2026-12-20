@@ -172,12 +172,9 @@ def save_thinking_enabled(enabled: bool) -> None:
 def get_turn_tuning() -> dict:
     """How eagerly the server decides you have stopped speaking.
 
-    ON by default with a conservative silence window (550ms). The historical
-    reason for OFF-by-default was the risk that proactive audio would judge
-    a clipped utterance before the user finished their thought and stay
-    quiet. The 550ms window + high end-sensitivity keeps that risk minimal
-    while cutting ~500–1000ms off visible voice-to-first-word latency —
-    which the user actually perceives and complains about.
+    ON by default with high start/end sensitivity and a 400ms silence window,
+    so commands over active media are picked up and finalized promptly. Raise
+    the window in api_keys.json if the user's speaking pace needs longer gaps.
 
     Override in config/api_keys.json with `"turn_tuning": {"enabled": false}`
     to restore the server default. `silence_ms` is the knob to raise if
@@ -194,11 +191,11 @@ def get_turn_tuning() -> dict:
 
     return {
         "enabled":    bool(cfg.get("enabled", True)),
-        "silence_ms": _int("silence_ms", 550, 200, 3000),
+        "silence_ms": _int("silence_ms", 400, 200, 3000),
         "prefix_ms":  _int("prefix_ms", 150, 0, 1000),
         # "high" = quicker to decide speech has ended.
         "end_sensitivity":   str(cfg.get("end_sensitivity", "high")).lower(),
-        "start_sensitivity": str(cfg.get("start_sensitivity", "default")).lower(),
+        "start_sensitivity": str(cfg.get("start_sensitivity", "high")).lower(),
     }
 
 
@@ -218,16 +215,16 @@ def save_turn_tuning(values: dict) -> None:
 
 
 def get_proactive_audio_enabled() -> bool:
-    """Whether the model gets to decide an utterance was not aimed at it and
-    stay quiet.
+    """Whether Live may silently reject speech it thinks was not addressed.
 
-    On by default — it is what stops the assistant answering the room. But it
-    is also the first thing to switch off if replies ever seem to arrive a turn
-    late: what looks like lag is usually the model having judged your previous
-    sentence as not addressed to it, and only changing its mind once the next
-    one arrives.
+    Off by default: this app is a hands-free computer operator, and a false
+    rejection makes a clear command disappear. The system prompt still tells
+    Live to ignore obvious background conversation while treating direct
+    commands and follow-ups as addressed. Set ``proactive_audio`` to true in
+    api_keys.json only if avoiding responses to ambient speech matters more
+    than catching every spoken command.
     """
-    return bool(load_api_keys().get("proactive_audio", True))
+    return bool(load_api_keys().get("proactive_audio", False))
 
 
 def save_proactive_audio_enabled(enabled: bool) -> None:

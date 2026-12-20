@@ -296,6 +296,24 @@ def open_in_browser(url: str, browser: str | None = None) -> str:
                 # If Chrome already has a window open, reuse its active tab when
                 # on YouTube (or empty/newtab) instead of piling up extra tabs.
                 cur = _mc.active_url(target)
+                wanted_id = _extract_video_id(url)
+                current_id = _extract_video_id(cur)
+                if wanted_id and current_id == wanted_id:
+                    try:
+                        state = _mc.seek_video(target, playback_action="status")
+                        if "(paused)" in state:
+                            resumed = _mc.seek_video(target, playback_action="resume")
+                            _mc.arm_auto_ad_skip(target, boost_seconds=35.0)
+                            return ("Resumed the already-open YouTube video without "
+                                    f"refreshing it. {resumed}")
+                        if "(playing)" in state:
+                            _mc.arm_auto_ad_skip(target, boost_seconds=35.0)
+                            return (f"Already playing the requested YouTube video ({url}); "
+                                    "left the current page in place without refreshing it.")
+                    except Exception:
+                        pass
+                    return (f"The requested YouTube video is already open ({url}); "
+                            "left the current page in place without refreshing it.")
                 if ("youtube.com" in cur or "youtu.be" in cur
                         or not cur or cur.startswith(("chrome://newtab", "about:blank"))):
                     res = _mc.navigate(target, url)
@@ -507,7 +525,9 @@ def _handle_play(parameters: dict, player) -> str:
 
     if video_url:
         print(f"[YouTube] ▶️ Opening: {video_url}")
-        open_in_browser(video_url, browser)
+        opened = open_in_browser(video_url, browser)
+        if opened.startswith(("Already playing", "Resumed", "The requested YouTube video is already open")):
+            return opened
         # The watch page autoplays — no click, no JavaScript, no permission.
         return (f"Playing on YouTube now: {query} ({video_url}). The video "
                 f"page is open and starts by itself — nothing else to do, "
@@ -723,17 +743,13 @@ def youtube_video(
 TOOL = {
     "name": "youtube_video",
     "description": (
-        "Controls YouTube in the user's web browser. USE action='play' ONLY "
-        "when the user explicitly asks to PLAY / WATCH a video on YouTube "
-        "(NEVER use action='play' when the user only says 'search for X' / 'সার্চ করো' — "
-        "use browser_control(action='search', engine='youtube') for search-only!). "
-        "Examples for play: 'YouTube-e giye MrBeast er video play "
-        "koro', 'open YouTube and play lofi music', 'play this video in "
-        "Chrome'. It finds the video and opens its watch page directly, which "
-        "starts playing by itself: ONE call does the whole job. Do NOT use "
-        "browser_control go_to/search/click to play a YouTube video, do NOT "
-        "ask the user for permission or to enable JavaScript, and do not "
-        "call it twice. Also: summarize a video, get video info, trending."
+        "YouTube controls and information. For visible playback in the user's "
+        "real browser, use browser_control(action='search', engine='youtube') "
+        "followed by browser_control(action='click_video') so the user sees "
+        "the results and selection. Do NOT use this tool's action='play' for "
+        "ordinary searches; it resolves the video off-screen before opening it. "
+        "Use this tool for summarize, get_info, trending, and precise seeking. "
+        "Use browser_control for visible pause/resume and explicit skip_ad requests."
     ),
     "parameters": {
         "type": "OBJECT",

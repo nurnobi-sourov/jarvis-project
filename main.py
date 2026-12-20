@@ -35,6 +35,7 @@ for _stream in ("stdout", "stderr"):
 # ─────────────────────────────────────────────────────────────────────────────
 
 import asyncio
+from collections import deque
 from contextlib import AsyncExitStack, asynccontextmanager
 import re
 import threading
@@ -81,6 +82,7 @@ from core                      import confirm as confirm_gate
 from core                      import audio_devices
 from core                      import tasks as agent_tasks
 from core                      import planner as agent_planner
+from core                      import agent_cursor
 from core                      import journal as agent_journal
 from core                      import reflection as agent_reflection
 from core                      import vectors as agent_vectors
@@ -89,6 +91,7 @@ from core.mcp_client            import MCPRegistry
 from core.worker               import TaskWorker
 from core.action_loader        import discover_actions
 from core.echo                 import EchoGuard
+from core.system_audio_aec     import SystemAudioAEC
 from core.viseme               import VisemeStream
 from core.wake_word            import (
     WakeWordDetector, is_ready as wake_is_ready, install_and_download as wake_install,
@@ -648,6 +651,10 @@ def _keep_context_of(exc: BaseException) -> bool:
 class JarvisLive:
     def __init__(self, ui: JarvisUI):
         self.ui             = ui
+        agent_cursor.set_listener(
+            self.ui.move_agent_cursor,
+            self.ui.set_agent_cursor_active,
+        )
         self._asst_name     = "JARVI    S"   # updated each session from config
         self.session              = None
         self.audio_in_queue       = None
@@ -673,6 +680,12 @@ class JarvisLive:
         self._vstream_prev_hist = None                # last frame histogram
         self._vstream_fps:     float         = 0.5    # frames/sec target (scene-diff filtered)
         self._interrupted          = False   # True while draining audio after user interrupt
+        self._voice_interrupt_lock = threading.Lock()
+        self._voice_interrupt_pending = False
+        # Keep enough mic audio to include the start of a spoken interruption.
+        # EchoGuard needs a short run of blocks before it can distinguish speech
+        # from JARVIS's own speaker echo.
+        self._voice_preroll = deque(maxlen=24)
         # Interleaving a client turn (send_client_content) with an in-flight
         # tool-call cycle makes some Live server builds close the socket with
         # 1007 — see the comment inside _execute_tool. Interim speak() calls
@@ -682,6 +695,8 @@ class JarvisLive:
         # hears nothing more. While this flag is True, speak() diverts to the
         # UI log instead of the session.
         self._in_tool_call         = False
+        self._tool_results_for_fallback: list[str] = []
+        self._assistant_audio_since_tool = False
         # Transcript-driven mouth shapes for the avatar. Fed from the receive
         # loop as words arrive, drained by the playback loop against the audio.
         self._visemes              = VisemeStream()
@@ -1220,6 +1235,46 @@ class JarvisLive:
             self._turn_done_event.clear()
         self.ui.write_log("SYS: Interrupted — listening...")
 
+    def _schedule_voice_interrupt(self) -> None:
+        """Marshal a confirmed mic interruption onto the session event loop."""
+        with self._voice_interrupt_lock:
+            if self._voice_interrupt_pending:
+                return
+            self._voice_interrupt_pending = True
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            with self._voice_interrupt_lock:
+                self._voice_interrupt_pending = False
+                self._voice_preroll.clear()
+            return
+        try:
+            loop.call_soon_threadsafe(self._voice_barge_in)
+        except RuntimeError:
+            with self._voice_interrupt_lock:
+                self._voice_interrupt_pending = False
+                self._voice_preroll.clear()
+
+    def _voice_barge_in(self) -> None:
+        """Stop current speech and replay the mic pre-roll into the Live session."""
+        with self._voice_interrupt_lock:
+            self._voice_interrupt_pending = False
+            frames = list(self._voice_preroll)
+            self._voice_preroll.clear()
+        with self._speaking_lock:
+            still_speaking = self._is_speaking
+        if not still_speaking:
+            return
+
+        self.interrupt()
+        q = self.out_queue
+        if q is None:
+            return
+        for frame in frames:
+            try:
+                q.put_nowait({"data": frame, "mime_type": "audio/pcm"})
+            except Exception:
+                break
+
     def speak(self, text: str):
         if not self._loop or not self.session:
             return
@@ -1356,8 +1411,10 @@ class JarvisLive:
             ),
         )
         if self._enhanced_live:
-            # Proactive audio: JARVIS stays silent when speech isn't addressed
-            # to it (background chatter, talking to someone else in the room).
+            # Optional proactive audio lets the model silently reject speech it
+            # thinks is background. Off by default because false rejection loses
+            # direct commands, especially while media is playing; the system
+            # prompt still tells it to ignore clearly unrelated conversation.
             # (Affective dialog was dropped: gemini-3.1-flash-live does not
             #  support it, and it never reliably detected tone in practice.
             #  To restore it on a 2.5 native-audio model, add back:
@@ -1426,7 +1483,19 @@ class JarvisLive:
     async def _execute_tool(self, fc) -> types.FunctionResponse:
         self._in_tool_call = True
         try:
-            return await self._execute_tool_inner(fc)
+            result = await self._execute_tool_inner(fc)
+            try:
+                payload = result.response or {}
+                if isinstance(payload, dict) and not payload.get("silent"):
+                    summary = str(payload.get("result") or "").strip()
+                    if summary:
+                        self._tool_results_for_fallback.append(
+                            f"{fc.name}: {summary[:240]}"
+                        )
+                        self._assistant_audio_since_tool = False
+            except Exception:
+                pass
+            return result
         finally:
             self._in_tool_call = False
 
@@ -1902,7 +1971,28 @@ class JarvisLive:
         print("[JARVIS] 🎤 Mic started")
         loop = asyncio.get_event_loop()
 
+        def _audio_status(message: str) -> None:
+            print(f"[Audio] {message}")
+            try:
+                loop.call_soon_threadsafe(
+                    self.ui.write_log, f"SYS: {message}"
+                )
+            except RuntimeError:
+                pass
+
+        # Supply the playback reference to AEC3 so YouTube/Chrome audio is
+        # removed locally before the microphone reaches Live. If system audio
+        # capture is unavailable, this helper reports it and passes the mic
+        # through unchanged.
+        media_aec = SystemAudioAEC(on_status=_audio_status)
+        media_aec.start()
+
         def callback(indata, frames, time_info, status):
+            try:
+                mic_audio = media_aec.process(indata)
+            except Exception:
+                mic_audio = indata
+
             # ── Wake-word gate ───────────────────────────────────────────────
             # While asleep, the mic audio NEVER goes to Gemini (nothing is
             # streamed, so JARVIS can't respond to speech not addressed to it and
@@ -1913,7 +2003,7 @@ class JarvisLive:
             if self._wake_enabled and not self._awake:
                 det = self._wake_detector
                 if det is not None:
-                    det.feed(indata)
+                    det.feed(mic_audio)
                 return
             with self._speaking_lock:
                 jarvis_speaking = self._is_speaking
@@ -1928,15 +2018,27 @@ class JarvisLive:
             # the echo of what we are playing right now", sustained long enough
             # that a cough or a keystroke cannot trigger it.
             if jarvis_speaking:
-                # Nothing is streamed while JARVIS talks.
-                #
-                # Interrupting by voice used to live here: `EchoGuard` can pick a
-                # user out from under our own echo, and `core/echo.py` still does
-                # that for the tail below. Re-enabling is small — classify each
-                # block here and call interrupt() after `required_blocks` of
-                # agreement — but it depends on the listener's room, so it stays
-                # out until it can be tried on real hardware.
+                # Keep a rolling pre-roll so the first word survives the local
+                # echo-classifier delay. The actual stop and queue writes are
+                # marshalled to the asyncio loop below.
+                try:
+                    with self._voice_interrupt_lock:
+                        self._voice_preroll.append(mic_audio.tobytes())
+                    distinct_voice = self._echo.is_user_speech(
+                        mic_audio, SEND_SAMPLE_RATE, _pcm_level(mic_audio)
+                    )
+                    if distinct_voice and self._echo.interrupt_ready:
+                        self._schedule_voice_interrupt()
+                except Exception:
+                    pass
                 return
+
+            # Do not carry audio from an old spoken reply into a later turn.
+            try:
+                with self._voice_interrupt_lock:
+                    self._voice_preroll.clear()
+            except Exception:
+                pass
 
             # ── Echo tail ────────────────────────────────────────────────────
             # The speaking flag has dropped but the speakers have not finished.
@@ -1947,7 +2049,7 @@ class JarvisLive:
             if self._tail_active():
                 try:
                     if not self._echo.is_user_speech(
-                            indata, SEND_SAMPLE_RATE, _pcm_level(indata)):
+                            mic_audio, SEND_SAMPLE_RATE, _pcm_level(mic_audio)):
                         return
                     self._tail_until = 0.0      # a real voice ends the tail early
                 except Exception:
@@ -1963,7 +2065,7 @@ class JarvisLive:
                 return
             
             if not self.ui.muted and not self._phone_active:
-                data = indata.tobytes()
+                data = mic_audio.tobytes()
                 # QueueFull can happen if _send_realtime stalls (slow network,
                 # mid-reconnect). Dropping the newest mic chunk is far better
                 # than letting an unhandled exception climb out of the audio
@@ -1981,7 +2083,7 @@ class JarvisLive:
                 # the user's actual voice while listening. Purely cosmetic — any
                 # failure here must never disturb the mic.
                 try:
-                    self.ui.set_audio_level(_pcm_level(indata))
+                    self.ui.set_audio_level(_pcm_level(mic_audio))
                 except Exception:
                     pass
 
@@ -2070,6 +2172,8 @@ class JarvisLive:
         except Exception as e:
             print(f"[JARVIS] ❌ Mic: {e}")
             raise
+        finally:
+            media_aec.stop()
 
     async def _flush_pending_vision(self) -> bool:
         """Send a captured frame immediately after its tool response.
@@ -2252,6 +2356,7 @@ class JarvisLive:
                         if self._interrupted:
                             pass  # discard: interrupted
                         else:
+                            self._assistant_audio_since_tool = True
                             if self._turn_done_event and self._turn_done_event.is_set():
                                 self._turn_done_event.clear()
                             # Split into ~50 ms chunks so interrupt() stops audio within 50 ms
@@ -2263,8 +2368,30 @@ class JarvisLive:
 
                     if response.server_content:
                         sc = response.server_content
+                        interruption_boundary = bool(
+                            getattr(sc, "interrupted", False)
+                        )
 
-                        if sc.output_transcription and sc.output_transcription.text:
+                        # Live marks the old model generation when user speech
+                        # interrupts it. Stop draining at that boundary so the
+                        # new user turn and its spoken reply are not discarded.
+                        if interruption_boundary:
+                            self._assistant_audio_since_tool = False
+                            self._interrupted = False
+                            if self.audio_in_queue:
+                                while True:
+                                    try:
+                                        self.audio_in_queue.get_nowait()
+                                    except asyncio.QueueEmpty:
+                                        break
+                            self.set_speaking(False)
+                            out_buf = []
+                            self._visemes.reset()
+                            if self._turn_done_event:
+                                self._turn_done_event.clear()
+
+                        if (not interruption_boundary and sc.output_transcription
+                                and sc.output_transcription.text):
                             txt = _clean_transcript(sc.output_transcription.text)
                             # A turn that involves a tool call passes through
                             # several turn_completes, and the API re-sends the
@@ -2317,14 +2444,16 @@ class JarvisLive:
                             if self._turn_done_event:
                                 self._turn_done_event.set()
 
-                            # If this turn_complete ends an interrupted response, clear the
-                            # flag and skip all further processing for that turn.
+                            # Older Live server builds may omit the explicit
+                            # `interrupted` marker. Discard a stale response,
+                            # but keep any user transcript captured since the
+                            # interruption so a follow-up command still runs.
                             if self._interrupted:
                                 self._interrupted = False
-                                in_buf  = []
                                 out_buf = []
                                 self._visemes.reset()
-                                continue
+                                if not in_buf:
+                                    continue
 
                             full_in = " ".join(in_buf).strip()
                             if full_in:
@@ -2380,6 +2509,33 @@ class JarvisLive:
                                         "text": full_out,
                                         "ts": datetime.now().isoformat(),
                                     }))
+                            if (not full_in
+                                    and not self._assistant_audio_since_tool
+                                    and not getattr(response, "tool_call", None)
+                                    and self._tool_results_for_fallback):
+                                # Some Live turns close after a successful tool
+                                # response without generating any user-facing
+                                # audio. Start a clean follow-up turn so the user
+                                # gets a concise spoken completion or blocker.
+                                results = "\n".join(
+                                    self._tool_results_for_fallback[-6:]
+                                )
+                                self._tool_results_for_fallback.clear()
+                                self._assistant_audio_since_tool = False
+                                self.ui.write_log(
+                                    "SYS: Action finished; preparing a spoken result."
+                                )
+                                self.plugin_say(
+                                    "Your previous computer task has finished but "
+                                    "you have not yet replied to the user. In one "
+                                    "brief sentence, report the outcome based only "
+                                    "on these tool results. Be honest if a result "
+                                    "is incomplete or failed. Do not run tools.\n\n"
+                                    f"Tool results:\n{results}"
+                                )
+                            else:
+                                self._tool_results_for_fallback.clear()
+                                self._assistant_audio_since_tool = False
                             out_buf = []
 
                             if self._vision_close_pending:

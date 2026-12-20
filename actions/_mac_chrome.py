@@ -384,9 +384,8 @@ window.__jarvisMark = function(el, label) {
 
 
 def _glide_cursor_to_rect(browser: str, rect_info: dict | None,
-                          duration: float = 0.26) -> None:
-    """Visibly glide the real macOS OS mouse cursor to the highlighted element
-    in the browser window so the user watches JARVIS act in the frontend."""
+                          duration: float = 0.12) -> None:
+    """Glide the visible JARVIS cursor overlay to the highlighted browser item."""
     if not rect_info or not isinstance(rect_info, dict):
         return
     try:
@@ -678,7 +677,7 @@ def click_text(browser: str, text: str) -> str:
     except Exception:
         rect_info = None
         href = ""
-    _glide_cursor_to_rect(browser, rect_info, duration=0.28)
+    _glide_cursor_to_rect(browser, rect_info, duration=0.12)
     out = execute_js(
         browser,
         "(() => { const e = window.__jarvisTarget; window.__jarvisTarget = null; "
@@ -692,7 +691,8 @@ def click_text(browser: str, text: str) -> str:
             except Exception:
                 cur = ""
             full = href if href.startswith("http") else ("https://www.youtube.com" + href)
-            if "/watch?v=" in href and "/watch?v=" not in (cur or ""):
+            if ("/watch?v=" in href
+                    and _youtube_watch_id(full) != _youtube_watch_id(cur)):
                 navigate(browser, full)
             elif any(k in href for k in ("/@", "/channel/", "/c/")) and "youtube.com/results" in (cur or ""):
                 navigate(browser, full)
@@ -768,7 +768,7 @@ def click_selector(browser: str, selector: str) -> str:
             payload = {}
         lbl = str(payload.get("lbl") or "")
         href = str(payload.get("href") or "")
-        _glide_cursor_to_rect(browser, payload.get("rect"), duration=0.25)
+        _glide_cursor_to_rect(browser, payload.get("rect"), duration=0.12)
         execute_js(
             browser,
             "(() => { const e = window.__jarvisTarget; window.__jarvisTarget = null; "
@@ -789,6 +789,11 @@ def click_selector(browser: str, selector: str) -> str:
     if out.startswith("BAD_SELECTOR:"):
         return f"Invalid CSS selector '{selector}': {out[13:]}"
     return f"Selector not found on active tab: {selector} (did NOT click anything)."
+
+
+def _youtube_watch_id(url: str) -> str:
+    match = re.search(r"[?&]v=([A-Za-z0-9_-]{11})(?:&|$)", str(url or ""))
+    return match.group(1) if match else ""
 
 
 def click_video(browser: str = "chrome", index: int = 1, sort: str | None = None) -> str:
@@ -909,7 +914,7 @@ def click_video(browser: str = "chrome", index: int = 1, sort: str | None = None
                 c_rect = json.loads(chip_out[5:])
             except Exception:
                 c_rect = None
-            _glide_cursor_to_rect(browser, c_rect, duration=0.22)
+            _glide_cursor_to_rect(browser, c_rect, duration=0.12)
             execute_js(
                 browser,
                 "(() => { const b = window.__jarvisChipBtn; const c = window.__jarvisChip; "
@@ -994,28 +999,60 @@ def click_video(browser: str = "chrome", index: int = 1, sort: str | None = None
         return f"FAILED to parse video target on {cur_url}. Do NOT claim a video is playing."
     href = str(payload.get("href") or "")
     title = str(payload.get("title") or "")
-    _glide_cursor_to_rect(browser, payload.get("rect"), duration=0.28)
+    target_id = _youtube_watch_id(href)
+    if not target_id:
+        return f"FAILED to read the selected video's ID from '{href}'. Do NOT claim a video is playing."
+    try:
+        before_click_url = active_url(browser)
+    except Exception:
+        before_click_url = cur_url
+    if _youtube_watch_id(before_click_url) == target_id:
+        arm_auto_ad_skip(browser, boost_seconds=35.0)
+        return (f"Verified: the requested video '{title}' is already open. "
+                "I left it in place and did not click or reload it.")
+    _glide_cursor_to_rect(browser, payload.get("rect"), duration=0.12)
     execute_js(
         browser,
         "(() => { const e = window.__jarvisTarget; window.__jarvisTarget = null; "
         "if (e) e.click(); return 'OK'; })()"
     )
-    _t.sleep(0.45)
-    try:
-        after_url = active_url(browser)
-    except Exception:
-        after_url = ""
-    if "/watch?v=" not in (after_url or "") and "/watch?v=" in href:
-        navigate(browser, href)
-        after_url = href
+    # Let YouTube's SPA navigation settle before falling back to a direct URL.
+    # Compare the selected video ID, not merely whether the old page is a
+    # /watch?v= URL; otherwise the current video is misreported as a failure,
+    # and the caller clicks/reopens it again.
+    after_url = ""
+    deadline = _t.monotonic() + 1.2
+    while _t.monotonic() < deadline:
+        try:
+            after_url = active_url(browser)
+        except Exception:
+            after_url = ""
+        if _youtube_watch_id(after_url) == target_id:
+            break
+        _t.sleep(0.15)
 
-        if "/watch?v=" in (after_url or ""):
-            arm_auto_ad_skip(browser, boost_seconds=35.0)
-            return (f"Verified: playing video #{idx} '{title}' ({after_url}). "
-                    f"The watch page is open and playing (auto-ad-skipper active).")
-    return (f"FAILED: clicked '{title}', but browser URL is still '{after_url}' "
-            f"(not a /watch?v= page). Do NOT claim the video is playing.")
+    if _youtube_watch_id(after_url) != target_id:
+        try:
+            navigate(browser, href)
+        except Exception as e:
+            return (f"FAILED to open '{title}' ({target_id}): {e}. "
+                    "Do NOT claim a video is playing.")
+        verify_deadline = _t.monotonic() + 3.0
+        while _t.monotonic() < verify_deadline:
+            try:
+                after_url = active_url(browser)
+            except Exception:
+                after_url = ""
+            if _youtube_watch_id(after_url) == target_id:
+                break
+            _t.sleep(0.2)
 
+    if _youtube_watch_id(after_url) == target_id:
+        arm_auto_ad_skip(browser, boost_seconds=35.0)
+        return (f"Verified: video #{idx} '{title}' is open at {after_url}. "
+                "Auto-ad-skipper is active.")
+    return (f"FAILED: could not open requested video '{title}' ({target_id}); "
+            f"browser remains at '{after_url}'. Do NOT claim a video is playing.")
 
 # ── Chromium Profile Discovery & Switching ───────────────────────────────────
 
@@ -1754,7 +1791,7 @@ def type_text(browser: str, selector: str | None, text: str,
         rect_info = json.loads(loc[5:])
     except Exception:
         rect_info = None
-    _glide_cursor_to_rect(browser, rect_info, duration=0.22)
+    _glide_cursor_to_rect(browser, rect_info, duration=0.12)
     set_js = _REACT_SETTER_JS + f"""
     (function(){{
       var el = window.__jarvisTarget;
@@ -2571,6 +2608,11 @@ def _build_ad_probe_js(try_js_click: bool = False) -> str:
     ])
 
 
+def _probe_confirms_no_ad(info: dict) -> bool:
+    """Only an explicit NO_AD probe is enough to report a successful skip."""
+    return isinstance(info, dict) and info.get("status") == "NO_AD"
+
+
 def skip_ad(browser: str = "chrome", wait_seconds: float = 6.0) -> str:
     """Universal Multi-Platform Ad Skipper: locates, clicks (via real trusted OS
     mouse click + JS fallback), and VERIFIES that a promotional ad's Skip/Close
@@ -2625,7 +2667,7 @@ def skip_ad(browser: str = "chrome", wait_seconds: float = 6.0) -> str:
 
     _t.sleep(0.45)
     after = _probe()
-    if after.get("status") == "NO_AD" or not after.get("ad"):
+    if _probe_confirms_no_ad(after):
         _LAST_SKIP_AD_TS = _t.monotonic()
         return f"Verified: clicked '{info.get('label', 'Skip Ad')}' at ({px}, {py}) and the ad is gone."
 
@@ -2633,7 +2675,7 @@ def skip_ad(browser: str = "chrome", wait_seconds: float = 6.0) -> str:
         _execute_js_on_video_tab(browser, js_click_script)
         _t.sleep(0.45)
         after2 = _probe()
-        if after2.get("status") == "NO_AD" or not after2.get("ad"):
+        if _probe_confirms_no_ad(after2):
             _LAST_SKIP_AD_TS = _t.monotonic()
             return f"Verified: skipped the promotional ad ('{info.get('label', 'Skip Ad')}')."
     except Exception:
@@ -2659,7 +2701,8 @@ _AD_GUARD_LAST_OS_CLICK: float = 0.0
 
 def _frontmost_owner_name() -> str:
     """Thread-safe C Quartz lookup of the true frontmost on-screen window owner
-    (0 AppleScript calls, 0 permission popups)."""
+    (0 AppleScript calls, 0 permission popups). Quartz is optional, so fall back
+    to System Events on machines where PyObjC's Quartz framework is absent."""
     try:
         import Quartz  # type: ignore
         ignore = {
@@ -2675,6 +2718,25 @@ def _frontmost_owner_name() -> str:
                 owner = str(w.get("kCGWindowOwnerName") or "")
                 if owner and owner not in ignore:
                     return owner
+    except Exception:
+        pass
+
+    # Quartz is not part of the base PyAutoGUI dependency on every macOS
+    # installation. Without this fallback the guardian cannot tell that Chrome
+    # is in front and only checks briefly after JARVIS itself opens a video.
+    try:
+        result = subprocess.run(
+            [
+                "osascript", "-e",
+                'tell application "System Events" to get name of '
+                'first application process whose frontmost is true',
+            ],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+        if result.returncode == 0:
+            return (result.stdout or "").strip()
     except Exception:
         pass
     return ""
@@ -2794,9 +2856,20 @@ def _auto_ad_skipper_worker() -> None:
             except Exception:
                 after_js = {}
 
-            if after_js.get("status") != "READY":
+            if _probe_confirms_no_ad(after_js):
                 _LAST_SKIP_AD_TS = time.monotonic()
                 print(f"[AdGuard] ⚡ Auto-skipped promotional ad via in-page JS ('{info.get('label', 'Skip Ad')}')")
+                continue
+            click_info = after_js
+            if after_js.get("status") in ("ERR", None):
+                # JavaScript verification can fail while the original READY
+                # probe still contains a fresh button position. Try that
+                # trusted OS click, then verify again; never report success
+                # unless the ad probe explicitly returns NO_AD.
+                click_info = info
+            elif after_js.get("status") != "READY":
+                # COUNTDOWN / NO_VIDEO do not prove the ad was skipped, and
+                # the original button may have disappeared in the meantime.
                 continue
 
             # Platform requires a real trusted OS mouse click (e.g. YouTube pre-roll/mid-roll)!
@@ -2817,33 +2890,42 @@ def _auto_ad_skipper_worker() -> None:
                 if _frontmost_owner_name() != app:
                     continue
 
-            bx = int(after_js.get("x", info.get("x", 0)))
-            by = int(after_js.get("y", info.get("y", 0)))
-            vw = int(after_js.get("vw", info.get("vw", 1440)))
-            vh = int(after_js.get("vh", info.get("vh", 900)))
+            bx = int(click_info.get("x", info.get("x", 0)))
+            by = int(click_info.get("y", info.get("y", 0)))
+            vw = int(click_info.get("vw", info.get("vw", 1440)))
+            vh = int(click_info.get("vh", info.get("vh", 900)))
             if bx < 8 or by < 8 or bx > vw - 4 or by > vh - 4:
                 continue
 
-            chrome_h = max(0, int(after_js.get("oh", 0)) - int(after_js.get("ih", 0)))
-            px = int(after_js.get("sx", 0)) + bx
-            py = int(after_js.get("sy", 0)) + chrome_h + by
+            chrome_h = max(0, int(click_info.get("oh", 0)) - int(click_info.get("ih", 0)))
+            px = int(click_info.get("sx", 0)) + bx
+            py = int(click_info.get("sy", 0)) + chrome_h + by
             if px <= 4 or py <= 4:
                 continue
 
             rect_for_glide = {
                 "x": bx, "y": by,
-                "sx": int(after_js.get("sx", 0)),
-                "sy": int(after_js.get("sy", 0)),
-                "oh": int(after_js.get("oh", 0)),
-                "ih": int(after_js.get("ih", 0)),
+                "sx": int(click_info.get("sx", 0)),
+                "sy": int(click_info.get("sy", 0)),
+                "oh": int(click_info.get("oh", 0)),
+                "ih": int(click_info.get("ih", 0)),
             }
             try:
-                _glide_cursor_to_rect(bkey, rect_for_glide, duration=0.18)
+                _glide_cursor_to_rect(bkey, rect_for_glide, duration=0.12)
                 from actions.computer_control import _click as _cc_click
                 _cc_click(px, py, button="left", clicks=1)
                 _AD_GUARD_LAST_OS_CLICK = time.monotonic()
-                _LAST_SKIP_AD_TS = _AD_GUARD_LAST_OS_CLICK
-                print(f"[AdGuard] ⚡ Auto-skipped promotional ad via real mouse click ('{after_js.get('label', 'Skip Ad')}') at ({px}, {py})")
+                time.sleep(0.35)
+                try:
+                    raw_after_click = execute_js(bkey, verify_probe).strip()
+                    after_click = json.loads(raw_after_click) if raw_after_click else {}
+                except Exception:
+                    after_click = {}
+                if _probe_confirms_no_ad(after_click):
+                    _LAST_SKIP_AD_TS = time.monotonic()
+                    print(f"[AdGuard] ⚡ Auto-skipped promotional ad via real mouse click ('{click_info.get('label', 'Skip Ad')}') at ({px}, {py})")
+                else:
+                    print(f"[AdGuard] Skip click at ({px}, {py}) did not dismiss the ad; will retry.")
             except Exception as e:
                 print(f"[AdGuard] OS click fallback note: {e}")
         except Exception:

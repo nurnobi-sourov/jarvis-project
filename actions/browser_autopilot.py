@@ -34,6 +34,7 @@ from typing import Any
 
 from actions import _mac_chrome as _mc
 from core import gemini as _gem
+from core.agent_cursor import track_activity as _track_cursor_activity
 
 _STOP_LOCK = threading.Lock()
 _STOP_EVENT: threading.Event | None = None
@@ -465,7 +466,7 @@ def _click_dom_idx(browser: str, idx: int) -> str:
     payload = json.loads(raw[5:])
     rect = payload.get("rect")
     lbl = payload.get("lbl") or f"#{idx}"
-    _mc._glide_cursor_to_rect(browser, rect, duration=0.28)
+    _mc._glide_cursor_to_rect(browser, rect, duration=0.12)
     # Try real OS click at exact screen coords first (React/Meta Ads Manager
     # menus & radio cards reliably respond to real mouse events!), with JS fallback.
     clicked_os = False
@@ -557,7 +558,7 @@ def _type_dom_idx(browser: str, idx: int, text: str,
     payload = json.loads(raw[5:])
     rect = payload.get("rect")
     lbl = payload.get("lbl") or f"#{idx}"
-    _mc._glide_cursor_to_rect(browser, rect, duration=0.25)
+    _mc._glide_cursor_to_rect(browser, rect, duration=0.12)
 
     # Focus with real click + NATIVE macOS Cmd+A/Backspace + pbcopy + Cmd+V.
     # Avoid pyautogui.hotkey('command', 'a') which is unreliable on macOS and
@@ -858,6 +859,7 @@ def _action_signature(act: str, decision: dict) -> str:
     return f"{act}:{str(decision.get('direction') or decision.get('key') or '')}"
 
 
+@_track_cursor_activity
 def run_autopilot(
     goal: str,
     browser: str = "chrome",

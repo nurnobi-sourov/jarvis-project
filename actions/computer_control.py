@@ -15,10 +15,12 @@ import time
 import random
 from pathlib import Path
 
+from core.agent_cursor import track_activity as _track_cursor_activity
+
 try:
     import pyautogui
     pyautogui.FAILSAFE = True
-    pyautogui.PAUSE    = 0.05
+    pyautogui.PAUSE    = 0.02
     _PYAUTOGUI = True
 except ImportError:
     _PYAUTOGUI = False
@@ -154,9 +156,9 @@ def _user_profile() -> dict:
         pass
     return {}
 
-def _type(text: str, interval: float = 0.03) -> str:
+def _type(text: str, interval: float = 0.01) -> str:
     _require_pyautogui()
-    time.sleep(0.3)
+    time.sleep(0.05)
     pyautogui.typewrite(text, interval=interval)
     return f"Typed: {text[:60]}{'…' if len(text) > 60 else ''}"
 
@@ -178,7 +180,16 @@ def _smart_type(text: str, clear_first: bool = True) -> str:
     return f"Smart-typed: {text[:60]}{'…' if len(text) > 60 else ''}"
 
 
-def _quartz_move(x: float, y: float, duration: float = 0.30) -> bool:
+def _show_agent_cursor(x: float, y: float, duration: float = 0.14,
+                       start: tuple[float, float] | None = None) -> None:
+    try:
+        from core.agent_cursor import move_to
+        move_to(x, y, duration=duration, start=start)
+    except Exception:
+        pass
+
+
+def _quartz_move(x: float, y: float, duration: float = 0.12) -> bool:
     """Smooth visible eased mouse movement on macOS via CoreGraphics Quartz."""
     if platform.system() != "Darwin":
         return False
@@ -186,6 +197,7 @@ def _quartz_move(x: float, y: float, duration: float = 0.30) -> bool:
         import Quartz
         cur = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
         x0, y0 = float(cur.x), float(cur.y)
+        _show_agent_cursor(x, y, duration, (x0, y0))
         steps = max(1, int(max(0.0, float(duration)) * 60))
         for i in range(1, steps + 1):
             u = i / steps
@@ -211,6 +223,7 @@ def _quartz_drag(x1: float, y1: float, x2: float, y2: float, duration: float = 0
     try:
         import Quartz
         _quartz_move(x1, y1, duration=0.15)
+        _show_agent_cursor(x2, y2, duration, (x1, y1))
         down = Quartz.CGEventCreateMouseEvent(
             None, Quartz.kCGEventLeftMouseDown, (float(x1), float(y1)), Quartz.kCGMouseButtonLeft
         )
@@ -239,7 +252,13 @@ def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
     _require_pyautogui()
     if x is not None and y is not None:
         xi, yi = int(x), int(y)
-        _quartz_move(xi, yi, duration=0.30)
+        moved = _quartz_move(xi, yi, duration=0.12)
+        if not moved:
+            try:
+                cx, cy = pyautogui.position()
+                _show_agent_cursor(xi, yi, 0.12, (cx, cy))
+            except Exception:
+                _show_agent_cursor(xi, yi, 0.12)
         pyautogui.click(xi, yi, button=button, clicks=clicks)
         return f"{'Double-c' if clicks == 2 else 'C'}licked ({xi}, {yi}) [{button}]"
     pyautogui.click(button=button, clicks=clicks)
@@ -281,10 +300,15 @@ def _scroll(direction: str = "down", amount: int = 3) -> str:
     return f"Scrolled {direction} ×{amount}"
 
 
-def _move(x: int, y: int, duration: float = 0.25) -> str:
+def _move(x: int, y: int, duration: float = 0.12) -> str:
     if _quartz_move(x, y, duration=duration):
         return f"Mouse → ({x}, {y})"
     _require_pyautogui()
+    try:
+        cx, cy = pyautogui.position()
+        _show_agent_cursor(x, y, duration, (cx, cy))
+    except Exception:
+        _show_agent_cursor(x, y, duration)
     pyautogui.moveTo(x, y, duration=duration)
     return f"Mouse → ({x}, {y})"
 
@@ -309,6 +333,7 @@ def _drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.45) -> str:
     if _quartz_drag(x1, y1, x2, y2, duration=duration):
         return f"Dragged ({x1},{y1}) → ({x2},{y2})"
     _require_pyautogui()
+    _show_agent_cursor(x2, y2, duration, (x1, y1))
     pyautogui.moveTo(x1, y1, duration=0.2)
     pyautogui.dragTo(x2, y2, duration=duration, button="left")
     return f"Dragged ({x1},{y1}) → ({x2},{y2})"
@@ -458,6 +483,7 @@ def _screen_find(description: str) -> tuple[int, int] | None:
 
     return None
 
+@_track_cursor_activity
 def computer_control(
     parameters: dict,
     response=None,
@@ -639,7 +665,7 @@ def computer_control(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_control",
-    "description": "Direct computer & real mouse control: move mouse (move, move_relative, mouse_position), click, double_click, right_click, drag (sliders/scrubbers/windows), scroll, type, hotkeys, screenshots, and AI visual find/click on screen (screen_find, screen_click).",
+    "description": "Direct computer control with a visible dedicated JARVIS cursor overlay: move, click, double_click, right_click, drag, scroll, type, hotkeys, screenshots, and AI visual find/click on screen.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
@@ -685,7 +711,7 @@ TOOL = {
             },
             "duration": {
                 "type": "NUMBER",
-                "description": "Smooth mouse move/drag duration in seconds (default: 0.25-0.45)"
+                "description": "Cursor glide/drag duration in seconds (default: 0.12-0.30)"
             },
             "keys": {
                 "type": "STRING",
