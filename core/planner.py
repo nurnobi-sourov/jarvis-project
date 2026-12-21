@@ -237,7 +237,10 @@ Rules:
      the forward planner: {{"id": int, "verb": str, "tool": str, "args": {{}},
      "deps": [ids], "verify": {{...}}|null}}. Dependencies reference only
      ids within this new plan, 1-based.
-  6. Keep it short. Prefer fewer, bigger steps over many micro-steps.
+  6. NEVER repeat an exact tool + args combination that already failed (see
+     FAILED / REJECTED ATTEMPTS). Repeating it will fail the same way and
+     cause a loop; choose a genuinely different tool, arguments, or approach.
+  7. Keep it short. Prefer fewer, bigger steps over many micro-steps.
 
 Return ONLY a JSON object:
   {{"plan": [ {{step}}, ... ]}}
@@ -251,7 +254,8 @@ def replan_from(task_id: int,
                 failed_step: dict,
                 failure_reason: str,
                 declarations: Iterable[dict | Any],
-                log: Callable[[str], None] | None = None) -> list[dict]:
+                log: Callable[[str], None] | None = None,
+                failed_steps: list[dict] | None = None) -> list[dict]:
     """Produce an amended plan for the remaining work after a step failed.
 
     Returns cleaned step dicts in the same shape as `plan_goal`. Caller is
@@ -272,10 +276,25 @@ def replan_from(task_id: int,
         f"- [{s.get('verb','?')}] tool={s.get('tool','?')} result={str(s.get('result',''))[:200]}"
         for s in done_steps
     ) or "(nothing finished yet)"
+    failed_desc = ""
+    if failed_steps:
+        lines = []
+        for fs in failed_steps[-8:]:
+            lines.append(
+                f"- tool={fs.get('tool','?')} args={json.dumps(fs.get('args') or {})} "
+                f"error={str(fs.get('error') or '')[:160]}"
+            )
+        if lines:
+            failed_desc = (
+                "FAILED / REJECTED ATTEMPTS — NEVER propose the exact same tool + "
+                "args again; use a different approach or return need/speak:\n"
+                + "\n".join(lines) + "\n\n"
+            )
     user = (
         f"TOOL CATALOGUE:\n{catalogue}\n\n"
         f"ORIGINAL GOAL: {goal}\n\n"
         f"STEPS ALREADY DONE:\n{done_desc}\n\n"
+        f"{failed_desc}"
         f"FAILED STEP:\n"
         f"  verb:   {failed_step.get('verb','?')}\n"
         f"  tool:   {failed_step.get('tool','?')}\n"

@@ -459,3 +459,61 @@
 {"ts": "2026-12-17T16:12:26+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: 4.9M views"}
 {"ts": "2026-12-17T16:12:27+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "middle right sidebar video thumbnail, 4.9M views", "action": "screen_click"}}
 {"ts": "2026-12-17T16:12:34+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'middle right sidebar video thumbnail, 4.9M views' at (1150, 563)"}
+{"ts": "2026-12-17T16:42:53+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"profile": "trial ai", "url": "https://www.youtube.com", "action": "go_to", "browser": "chrome"}}
+{"ts": "2026-12-17T16:42:55+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: opened Google Chrome profile 'trial ai — Md Nurnobi Islam — mdnurnobiislam19906@gmail.com' (Profile 53) at https://www.youtube.com."}
+{"ts": "2026-12-17T16:43:03+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "scroll", "direction": "down", "browser": "chrome"}}
+{"ts": "2026-12-17T16:43:03+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Scrolled down by 600px in chrome."}
+{"ts": "2026-12-17T16:43:14+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "text": "A reset is coming", "action": "click_video"}}
+{"ts": "2026-12-17T16:43:14+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: A reset is coming"}
+{"ts": "2026-12-17T16:43:15+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "\"A reset is coming\" video thumbnail"}}
+{"ts": "2026-12-17T16:43:20+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked '\"A reset is coming\" video thumbnail' at (833, 730)"}
+{"ts": "2026-12-17T16:43:28+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "playback_action", "playback_action": "resume", "browser": "chrome"}}
+{"ts": "2026-12-17T16:43:28+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Video now at 0:00 / live (playing)."}
+{"ts": "2026-12-17T16:43:39+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "Ali hussain", "action": "click_video", "browser": "chrome"}}
+{"ts": "2026-12-17T16:43:39+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: Ali hussain"}
+{"ts": "2026-12-17T16:43:40+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Video thumbnail titled \"আলী হোসেন - জার্মানি তে বস\"", "action": "screen_click"}}
+{"ts": "2026-12-17T16:43:45+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Element not found on screen: 'Video thumbnail titled \"আলী হোসেন - জার্মানি তে বস\"'"}
+{"ts": "2026-12-17T16:43:56+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "click_video", "text": "A reset is coming", "browser": "chrome"}}
+{"ts": "2026-12-17T16:43:56+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Could not find clickable element matching: A reset is coming"}
+{"ts": "2026-12-17T16:43:57+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "Video thumbnail titled \"A reset is coming\""}}
+{"ts": "2026-12-17T16:44:01+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Video thumbnail titled \"A reset is coming\"' at (833, 730)"}
+{"ts": "2026-12-17T16:44:13+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_state"}}
+{"ts": "2026-12-17T16:44:14+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/; title=YouTube; tabs=1"}
+{"ts": "2026-12-17T16:44:24+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_text"}}
+{"ts": "2026-12-17T16:44:24+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Custom feed\nAll\nGaming\nCamping\nAI\nLive\nDigital marketing\nAngling\nPodcasts\nMusic\nNatok\nVideo game development\nNews\nMixes\nSuperhero movies\nComedy\nTourist destinations\nAction-adventure games\nRecently uploaded\nWatched\nNew to you\nMake a real impression with email that reps your brand from the first click.\nSponsored\nGoDaddy\nWatch\nVisit site\n23:06\nI Recreated Video Games in Real Life\nMrBeast\n28M\n23h ago\nDubbed\n21:21\nAnthropic বা SpaceX এর মত বড় কোম্পানি রা \"পাবলিক\" কেন হয়?\nKhalid Farhan\n81K\n2d ago\nShorts\nFree Jarvis AI on Microsoft Store (Archer AI) 🤯🤖…\n1.5K views\nMessi Ballon D'Or Level 2026🤯🔥\n1.2M "}
+{"ts": "2026-12-17T16:44:40+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"text": "I Recreated Video Games in Real Life", "browser": "chrome", "action": "click_video"}}
+{"ts": "2026-12-17T16:44:41+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Clicked: I Recreated Video Games in Real Life"}
+{"ts": "2026-12-17T16:44:56+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "skip_ad", "browser": "chrome"}}
+{"ts": "2026-12-17T16:44:59+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED to dismiss the ad: found 'Skip' at (947, 462) and attempted to click it, but the ad is STILL playing. Tell the user honestly that the ad could not be skipped (check macOS Accessibility permission for real mouse clicks)."}
+{"ts": "2026-12-17T16:45:06+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "auto_scroll", "browser": "chrome", "speed": "medium", "direction": "down"}}
+{"ts": "2026-12-17T16:45:06+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Verified: started continuous smooth scrolling down (medium) in chrome. It will keep scrolling until you say stop."}
+{"ts": "2026-12-17T16:45:16+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "stop_scroll", "browser": "chrome"}}
+{"ts": "2026-12-17T16:45:16+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "Stopped scrolling."}
+{"ts": "2026-12-17T16:45:16+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "skip_ad"}}
+{"ts": "2026-12-17T16:45:21+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED to dismiss the ad: found 'Skip' at (947, 462) and attempted to click it, but the ad is STILL playing. Tell the user honestly that the ad could not be skipped (check macOS Accessibility permission for real mouse clicks)."}
+{"ts": "2026-12-17T16:45:21+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "stop_scroll"}}
+{"ts": "2026-12-17T16:45:21+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No active auto-scroll to stop."}
+{"ts": "2026-12-17T16:45:22+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"action": "stop_scroll", "browser": "chrome"}}
+{"ts": "2026-12-17T16:45:22+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "No active auto-scroll to stop."}
+{"ts": "2026-12-17T16:45:35+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "skip_ad"}}
+{"ts": "2026-12-17T16:45:38+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED to dismiss the ad: found 'Skip' at (947, 462) and attempted to click it, but the ad is STILL playing. Tell the user honestly that the ad could not be skipped (check macOS Accessibility permission for real mouse clicks)."}
+{"ts": "2026-12-17T16:46:07+00:00", "event": "voice_tool_call", "tool": "computer_settings", "args": {"value": "privacy", "action": "open_settings"}}
+{"ts": "2026-12-17T16:46:07+00:00", "event": "voice_tool_result", "tool": "computer_settings", "result": "Done: open_settings."}
+{"ts": "2026-12-17T16:46:17+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Accessibility item on the left pane of System Settings", "action": "screen_click"}}
+{"ts": "2026-12-17T16:46:23+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Accessibility item on the left pane of System Settings' at (823, 850)"}
+{"ts": "2026-12-17T16:46:24+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_click", "description": "Accessibility row in System Settings"}}
+{"ts": "2026-12-17T16:46:30+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Accessibility row in System Settings' at (750, 851)"}
+{"ts": "2026-12-17T16:46:40+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Accessibility icon in System Settings", "action": "screen_find"}}
+{"ts": "2026-12-17T16:46:45+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "858,851"}
+{"ts": "2026-12-17T16:46:47+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"action": "screen_find", "description": "Accessibility button in System Settings"}}
+{"ts": "2026-12-17T16:46:51+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "162,379"}
+{"ts": "2026-12-17T16:47:16+00:00", "event": "voice_tool_call", "tool": "computer_settings", "args": {"value": "privacy", "action": "open_settings"}}
+{"ts": "2026-12-17T16:47:16+00:00", "event": "voice_tool_result", "tool": "computer_settings", "result": "Done: open_settings."}
+{"ts": "2026-12-17T16:47:33+00:00", "event": "voice_tool_call", "tool": "computer_control", "args": {"description": "Accessibility button with blue icon in System Settings", "action": "screen_click"}}
+{"ts": "2026-12-17T16:47:38+00:00", "event": "voice_tool_result", "tool": "computer_control", "result": "Clicked 'Accessibility button with blue icon in System Settings' at (534, 369)"}
+{"ts": "2026-12-17T16:48:20+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "get_state"}}
+{"ts": "2026-12-17T16:48:21+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "browser=chrome; running=True; url=https://www.youtube.com/watch?v=hUYP14z7zOQ; title=I Recreated Video Games in Real Life - YouTube; tabs=1"}
+{"ts": "2026-12-17T16:48:37+00:00", "event": "voice_tool_call", "tool": "browser_control", "args": {"browser": "chrome", "action": "skip_ad"}}
+{"ts": "2026-12-17T16:48:39+00:00", "event": "voice_tool_result", "tool": "browser_control", "result": "FAILED to dismiss the ad: found 'Skip' at (947, 462) and attempted to click it, but the ad is STILL playing. Tell the user honestly that the ad could not be skipped (check macOS Accessibility permission for real mouse clicks)."}
+{"ts": "2026-12-17T16:49:21+00:00", "event": "voice_tool_call", "tool": "computer_settings", "args": {"action": "restart"}}
+{"ts": "2026-12-17T16:49:21+00:00", "event": "voice_tool_result", "tool": "computer_settings", "result": "[CONFIRMATION_PENDING] I have put a confirmation on screen for: Restart this computer. Say ONE short sentence in the user's own language telling them you need them to confirm it on the HUD before you do it. Do not claim it is done."}

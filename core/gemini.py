@@ -129,21 +129,23 @@ LIVE = "live"
 # real quota when they are healthy, and a rung that is down is set aside by the
 # cooldown after one attempt instead of being paid for on every call.
 _LADDERS = {
-    FAST: (LIVE,
-           "gemini-2.5-flash-lite", "gemini-3.5-flash-lite",
-           "gemini-3.1-flash-lite", "gemini-flash-lite-latest",
+    # Fast REST models (~0.55-0.75s) lead for snappy response times, with LIVE
+    # right behind them as the automatic quota safety net if REST hits 429.
+    FAST: ("gemini-2.5-flash-lite", "gemini-3.1-flash-lite",
+           "gemini-3.5-flash-lite", "gemini-flash-lite-latest",
+           LIVE,
            "gemini-2.5-flash", "gemini-3.5-flash",
            "gemini-3.6-flash", "gemini-3-flash-preview"),
-    SMART: (LIVE,
-            "gemini-2.5-flash", "gemini-3.5-flash",
-            "gemini-2.5-flash-lite", "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
+    SMART: ("gemini-2.5-flash", "gemini-3.1-flash-lite",
+            "gemini-2.5-flash-lite", "gemini-3.5-flash",
+            LIVE,
+            "gemini-3.5-flash-lite",
             "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-flash-latest"),
     # Multimodal web/GUI operator brain: fast proven REST vision models lead
-    # (~0.6-0.8s/step, crisp spatial & checklist reasoning) with LIVE right
-    # behind them if REST text quota is exhausted.
-    VISION_AGENT: ("gemini-2.5-flash", "gemini-2.5-flash-lite",
-                   "gemini-3.1-flash-lite", "gemini-flash-lite-latest",
+    # (~0.6-1.2s/step, crisp spatial & checklist reasoning) with 2.5-flash and
+    # LIVE right behind them if needed.
+    VISION_AGENT: ("gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+                   "gemini-2.5-flash", "gemini-flash-lite-latest",
                    LIVE, "gemini-3.5-flash", "gemini-3.5-flash-lite"),
     # Grounded search needs response.candidates[...].grounding_metadata, which a
     # Live turn does not produce. REST only, and it says so rather than silently

@@ -58,13 +58,28 @@ def _get_macos_wifi_interface() -> str:
         pass
     return "en0" 
 
+def _maybe_unmute_browser_video():
+    """When raising volume or unmuting on macOS, also unmute any muted video/Reel
+    in the frontmost Chrome tab (fixes silent Facebook Reels / YouTube)."""
+    if _OS != "Darwin":
+        return
+    try:
+        from actions import _mac_chrome as _mc
+        if _mc.is_running("chrome") and _mc._frontmost_owner_name() == "Google Chrome":
+            _mc.seek_video("chrome", playback_action="unmute")
+    except Exception:
+        pass
+
+
 def volume_up():
     if _OS == "Windows":
         for _ in range(5): pyautogui.press("volumeup")
     elif _OS == "Darwin":
         subprocess.run(["osascript", "-e",
+            "set volume without output muted\n"
             "set volume output volume (output volume of (get volume settings) + 10)"],
             capture_output=True)
+        _maybe_unmute_browser_video()
     else:
         subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "+10%"],
             capture_output=True)
@@ -88,6 +103,17 @@ def volume_mute():
             capture_output=True)
     else:
         subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"],
+            capture_output=True)
+
+def volume_unmute():
+    if _OS == "Windows":
+        pyautogui.press("volumemute")
+    elif _OS == "Darwin":
+        subprocess.run(["osascript", "-e", "set volume without output muted"],
+            capture_output=True)
+        _maybe_unmute_browser_video()
+    else:
+        subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"],
             capture_output=True)
 
 def volume_get() -> int | None:
@@ -734,7 +760,7 @@ ACTION_MAP: dict[str, callable] = {
     "volume_up":           volume_up,
     "volume_down":         volume_down,
     "mute":                volume_mute,
-    "unmute":              volume_mute,
+    "unmute":              volume_unmute,
     "toggle_mute":         volume_mute,
     "brightness_up":       brightness_up,
     "brightness_down":     brightness_down,

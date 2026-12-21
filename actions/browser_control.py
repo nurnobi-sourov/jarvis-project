@@ -2258,7 +2258,7 @@ _NO_CONSENT_ACTIONS = {
     # media
     "play_youtube", "youtube_play", "play_video", "click_video",
     "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
-    "pause_video", "resume_video", "pause", "resume", "skip_ad", "auto_skip_ads",
+    "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video", "skip_ad", "auto_skip_ads",
     "open_profile", "switch_profile", "list_profiles",
     # settings / prefs that only touch JARVIS's own config
     "set_pref", "get_prefs", "clear_prefs", "trust_me",
@@ -2382,7 +2382,7 @@ _APPLESCRIPT_ACTIONS = {
     # State + pointer + media timeline + profiles
     "get_state", "hover", "coord_click", "click_video",
     "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
-    "pause_video", "resume_video", "pause", "resume", "skip_ad", "auto_skip_ads",
+    "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video", "skip_ad", "auto_skip_ads",
     "open_profile", "switch_profile", "list_profiles",
 }
 
@@ -2491,10 +2491,16 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
             if en is None:
                 return _macchrome.set_auto_ad_skipper(True)
             return _macchrome.set_auto_ad_skipper(bool(en))
-        if action in ("seek_video", "skip_video", "video_seek", "video_control", "playback_action", "pause_video", "resume_video", "pause", "resume"):
+        if action in ("seek_video", "skip_video", "video_seek", "video_control", "playback_action", "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video"):
             _p_act = params.get("playback_action") or params.get("command")
             if not _p_act and action in ("pause_video", "pause"):
                 _p_act = "pause"
+            elif not _p_act and action in ("resume_video", "resume"):
+                _p_act = "resume"
+            elif not _p_act and action in ("mute_video", "mute"):
+                _p_act = "mute"
+            elif not _p_act and action in ("unmute_video", "unmute"):
+                _p_act = "unmute"
             elif not _p_act and action in ("resume_video", "resume"):
                 _p_act = "resume"
             return _macchrome.seek_video(
@@ -3108,8 +3114,19 @@ def browser_control(
     if action in ("go_to", "search", "new_tab"):
         if params.get("profile") and _OS == "Darwin" and _macchrome is not None:
             if action == "search":
-                base = _SEARCH_ENGINES.get((params.get("engine") or "google").lower(), _SEARCH_ENGINES["google"])
+                eng = (params.get("engine") or "google").lower()
+                base = _SEARCH_ENGINES.get(eng, _SEARCH_ENGINES["google"])
                 p_url = base + (params.get("query") or "").replace(" ", "+")
+                # If the user is ALREADY on YouTube (e.g. inside their trial.ai window),
+                # search in-place in that tab instead of spawning a duplicate new tab!
+                try:
+                    cur_u = (_macchrome.active_url(browser or "chrome") or "").lower()
+                    if eng == "youtube" and "youtube.com" in cur_u:
+                        result = _macchrome.navigate(browser or "chrome", p_url)
+                        _log(player, result)
+                        return result
+                except Exception:
+                    pass
             else:
                 p_url = (params.get("url") or "").strip()
             result = _macchrome.open_profile(browser or "chrome", profile=params["profile"], url=p_url)

@@ -41,11 +41,14 @@ _STOP_EVENT: threading.Event | None = None
 _WAKE_EVENT: threading.Event | None = None
 _WORKER_THREAD: threading.Thread | None = None
 _ACTIVE = False
+_ACTIVE_TOKEN = 0          # generation id of the currently running task
+_TASK_GEN = 0              # increments every time a new task starts
 _CURRENT_GOAL = ""
 _CURRENT_STEP = ""
 _LAST_RESULT = ""
 _STEER_INSTRUCTIONS: list[str] = []
 _STEER_VERSION = 0
+_MAX_GOAL_CHARS = 1400
 
 
 def is_autopilot_running() -> bool:
@@ -53,8 +56,16 @@ def is_autopilot_running() -> bool:
         return bool(_ACTIVE and _STOP_EVENT is not None and not _STOP_EVENT.is_set())
 
 
+def _is_token_current(token: int) -> bool:
+    with _STOP_LOCK:
+        return bool(_ACTIVE_TOKEN == token and _ACTIVE
+                    and _STOP_EVENT is not None and not _STOP_EVENT.is_set())
+
+
 def steer_autopilot(instruction: str) -> str:
-    """Inject a live mid-run instruction into the currently running autopilot."""
+    """Inject a live mid-run instruction into the currently running autopilot.
+    Only for small corrections/updates to the SAME task (budget, name, target);
+    a brand-new task must go through start_autopilot(action='run')."""
     global _CURRENT_GOAL, _STEER_VERSION
     note = (instruction or "").strip()
     if not note:
@@ -62,13 +73,26 @@ def steer_autopilot(instruction: str) -> str:
     with _STOP_LOCK:
         if not (_ACTIVE and _STOP_EVENT is not None and not _STOP_EVENT.is_set()):
             return ""
-        _STEER_INSTRUCTIONS.append(note)
-        _STEER_VERSION += 1
-        if note.lower() not in _CURRENT_GOAL.lower():
-            _CURRENT_GOAL = f"{_CURRENT_GOAL} | NEW GOAL: {note}"
+        if note in _STEER_INSTRUCTIONS:
+            already = True
+        else:
+            already = False
+            _STEER_INSTRUCTIONS.append(note)
+            _STEER_INSTRUCTIONS[:] = _STEER_INSTRUCTIONS[-8:]
+            _STEER_VERSION += 1
+            if note.lower() not in _CURRENT_GOAL.lower():
+                merged = f"{_CURRENT_GOAL} | NEW GOAL: {note}"
+                # Cap growth so repeated live updates can never bloat the
+                # prompt or bury the original task.
+                if len(merged) > _MAX_GOAL_CHARS:
+                    _CURRENT_GOAL = merged[-_MAX_GOAL_CHARS:]
+                else:
+                    _CURRENT_GOAL = merged
         wake = _WAKE_EVENT
     if wake is not None:
         wake.set()
+    if already:
+        return f"[WORKING] Already applying in Chrome: '{note}'."
     return (
         f"[WORKING] Applying right now in Chrome: '{note}'. "
         "Reply naturally in 2–4 words in the user's language (e.g. 'ঠিক করে দিচ্ছি।'). "
@@ -77,13 +101,16 @@ def steer_autopilot(instruction: str) -> str:
 
 
 def stop_autopilot() -> str:
-    global _ACTIVE
+    global _ACTIVE, _ACTIVE_TOKEN, _CURRENT_STEP
     with _STOP_LOCK:
         ev = _STOP_EVENT
         wake = _WAKE_EVENT
         was_active = _ACTIVE
         _ACTIVE = False
+        _ACTIVE_TOKEN = 0
+        _CURRENT_STEP = ""
         _STEER_INSTRUCTIONS.clear()
+        _STEER_VERSION += 1
     if ev is not None:
         ev.set()
     if wake is not None:
@@ -406,27 +433,37 @@ def _annotate_screenshot_som(img_bytes: bytes, dom: dict, sw: int, sh: int) -> b
 
 
 def _observe_page(browser: str) -> dict:
-    """Collect DOM interactive map + Set-of-Mark annotated screenshot for the planner."""
-    dom: dict[str, Any] = {"url": "", "title": "", "elements": [], "boxes": []}
-    try:
-        raw = _mc.execute_js(browser, _DOM_SCAN_JS)
-        if raw:
-            dom = json.loads(raw)
-    except Exception as e:
-        try:
-            dom["url"] = _mc.active_url(browser)
-            dom["title"] = _mc.active_title(browser)
-        except Exception:
-            pass
-        dom["dom_error"] = str(e)[:120]
+    """Collect DOM interactive map + Set-of-Mark annotated screenshot in parallel."""
+    from concurrent.futures import ThreadPoolExecutor
 
-    img_bytes = b""
-    mime = "image/jpeg"
-    try:
-        from actions.screen_processor import _capture_screen
-        img_bytes, mime = _capture_screen()
-    except Exception as e:
-        print(f"[Autopilot] screenshot error: {e}")
+    def _fetch_dom() -> dict[str, Any]:
+        d: dict[str, Any] = {"url": "", "title": "", "elements": [], "boxes": []}
+        try:
+            raw = _mc.execute_js(browser, _DOM_SCAN_JS)
+            if raw:
+                d = json.loads(raw)
+        except Exception as e:
+            try:
+                d["url"] = _mc.active_url(browser)
+                d["title"] = _mc.active_title(browser)
+            except Exception:
+                pass
+            d["dom_error"] = str(e)[:120]
+        return d
+
+    def _fetch_screen() -> tuple[bytes, str]:
+        try:
+            from actions.screen_processor import _capture_screen
+            return _capture_screen()
+        except Exception as e:
+            print(f"[Autopilot] screenshot error: {e}")
+            return b"", "image/jpeg"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_dom = pool.submit(_fetch_dom)
+        f_img = pool.submit(_fetch_screen)
+        dom = f_dom.result()
+        img_bytes, mime = f_img.result()
 
     sw, sh = 1440, 900
     try:
@@ -449,7 +486,8 @@ def _observe_page(browser: str) -> dict:
 
 
 def _click_dom_idx(browser: str, idx: int) -> str:
-    """Highlight, glide real mouse onto element #idx, and click it (real mouse + JS)."""
+    """Highlight, glide real mouse onto element #idx, and click it reliably
+    (zoom-aware Quartz OS click + React-safe JS Pointer/Mouse click fallback)."""
     js = _mc._VISUAL_FX_JS + f"""
     (() => {{
       const list = window.__jarvisAPList || [];
@@ -457,6 +495,10 @@ def _click_dom_idx(browser: str, idx: int) -> str:
       if (!el) return 'NOT_FOUND';
       window.__jarvisTarget = el;
       const rect = window.__jarvisMark(el, 'JARVIS CLICK');
+      if (rect) {{
+        rect.ow = Math.round(window.outerWidth || window.innerWidth || 1440);
+        rect.vw = Math.round(window.innerWidth || 1440);
+      }}
       const lbl = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.tagName || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
       return 'RECT|' + JSON.stringify({{rect: rect, lbl: lbl}});
     }})()"""
@@ -466,26 +508,37 @@ def _click_dom_idx(browser: str, idx: int) -> str:
     payload = json.loads(raw[5:])
     rect = payload.get("rect")
     lbl = payload.get("lbl") or f"#{idx}"
-    _mc._glide_cursor_to_rect(browser, rect, duration=0.12)
-    # Try real OS click at exact screen coords first (React/Meta Ads Manager
-    # menus & radio cards reliably respond to real mouse events!), with JS fallback.
-    clicked_os = False
+    _mc._glide_cursor_to_rect(browser, rect, duration=0.10)
+
+    # First: try zoom-aware calibrated Quartz OS click (reliable on macOS Retina/zoom).
+    os_clicked = False
     try:
         if isinstance(rect, dict):
-            chrome_h = max(0, int(rect.get("oh", 0)) - int(rect.get("ih", 0)))
-            px = int(rect.get("sx", 0)) + int(rect.get("x", 0))
-            py = int(rect.get("sy", 0)) + chrome_h + int(rect.get("y", 0))
+            px, py, _ = _mc._viewport_to_screen(rect)
             if px > 2 and py > 2:
-                import pyautogui
-                pyautogui.click(px, py)
-                clicked_os = True
+                from actions.computer_control import _click as _cc_click, is_accessibility_trusted
+                _cc_click(px, py, button="left", clicks=1)
+                os_clicked = (is_accessibility_trusted() is not False)
     except Exception:
         pass
-    if not clicked_os:
+
+    # Second: if Accessibility is off OR the page didn't react (e.g. Meta Ads Manager
+    # React '+ Create' button when OS click missed), dispatch a full React-safe JS click.
+    if not os_clicked:
         _mc.execute_js(
             browser,
             "(() => { const e = window.__jarvisTarget; window.__jarvisTarget = null; "
-            "if (e) { e.focus && e.focus(); e.click(); } return 'OK'; })()"
+            "if (!e) return 'NONE'; "
+            "const r = e.getBoundingClientRect(); "
+            "const cx = Math.round(r.left + r.width / 2), cy = Math.round(r.top + r.height / 2); "
+            "const o = {bubbles:true, cancelable:true, composed:true, view:window, clientX:cx, clientY:cy, button:0, buttons:1}; "
+            "try { e.focus && e.focus(); } catch(_){} "
+            "try { e.dispatchEvent(new PointerEvent('pointerdown', o)); } catch(_){} "
+            "try { e.dispatchEvent(new MouseEvent('mousedown', o)); } catch(_){} "
+            "try { e.dispatchEvent(new PointerEvent('pointerup', o)); } catch(_){} "
+            "try { e.dispatchEvent(new MouseEvent('mouseup', o)); } catch(_){} "
+            "try { e.click(); } catch(_){} "
+            "return 'OK'; })()"
         )
     else:
         try:
@@ -845,6 +898,22 @@ def _decide_next_step(
 
 # ── Main Execution Loop (runs synchronously or in background daemon thread) ──
 
+def _page_state_signature(obs: dict) -> str:
+    """Compact fingerprint of the visible page state used by the loop guard.
+    If an action repeats while this signature is unchanged across steps, the
+    action is making no observable progress and the model needs a nudge."""
+    dom = obs.get("dom") or {}
+    elems = dom.get("elements") or []
+    sample = tuple(str(e)[:120] for e in elems[:50])
+    return "|".join([
+        str(dom.get("url") or ""),
+        str(dom.get("title") or ""),
+        str(dom.get("scrollPct") or 0),
+        str(len(elems)),
+        str(hash(sample)),
+    ])
+
+
 def _action_signature(act: str, decision: dict) -> str:
     if act == "click_elem":
         return f"click_elem:{int(decision.get('idx', 0))}"
@@ -868,8 +937,10 @@ def run_autopilot(
     speak: Any = None,
     _stop_ev: threading.Event | None = None,
     _wake_ev: threading.Event | None = None,
+    _task_token: int | None = None,
 ) -> str:
-    global _STOP_EVENT, _WAKE_EVENT, _ACTIVE, _CURRENT_GOAL, _CURRENT_STEP, _LAST_RESULT
+    global _STOP_EVENT, _WAKE_EVENT, _ACTIVE, _ACTIVE_TOKEN, _TASK_GEN
+    global _CURRENT_GOAL, _CURRENT_STEP, _LAST_RESULT, _STEER_VERSION
 
     goal = (goal or "").strip()
     if not goal:
@@ -886,18 +957,33 @@ def run_autopilot(
         except Exception as e:
             return f"Could not bring {bkey} to front: {e}"
 
-    stop_ev = _stop_ev or threading.Event()
-    wake_ev = _wake_ev or threading.Event()
-    if _stop_ev is None:
+    owns_registration = _stop_ev is None
+    if owns_registration:
+        stop_ev = threading.Event()
+        wake_ev = threading.Event()
         with _STOP_LOCK:
-            if _STOP_EVENT is not None:
-                _STOP_EVENT.set()
+            old_stop, old_wake = _STOP_EVENT, _WAKE_EVENT
+            if old_stop is not None:
+                old_stop.set()
+            if old_wake is not None:
+                old_wake.set()
+            _TASK_GEN += 1
+            task_token = _TASK_GEN
+            _ACTIVE_TOKEN = task_token
             _STOP_EVENT = stop_ev
             _WAKE_EVENT = wake_ev
             _ACTIVE = True
             _CURRENT_GOAL = goal
             _CURRENT_STEP = "Inspecting page…"
+            _LAST_RESULT = ""
             _STEER_INSTRUCTIONS.clear()
+            _STEER_VERSION += 1
+    else:
+        stop_ev = _stop_ev
+        wake_ev = _wake_ev or threading.Event()
+        with _STOP_LOCK:
+            task_token = (int(_task_token) if _task_token is not None
+                          else int(_ACTIVE_TOKEN))
 
     history: list[str] = []
     checklist: list[dict] = []
@@ -905,7 +991,9 @@ def run_autopilot(
     final_msg = ""
     last_sig = ""
     last_url = ""
+    last_state_sig = ""
     repeat_count = 0
+    checklist_blocks = 0
 
     def _log(msg: str) -> None:
         print(f"[Autopilot] {msg}")
@@ -914,6 +1002,10 @@ def run_autopilot(
                 player.write_log(f"[autopilot] {msg[:90]}")
             except Exception:
                 pass
+
+    def _overlay(text: str) -> None:
+        if _is_token_current(task_token) and not stop_ev.is_set():
+            _set_overlay(bkey, text)
 
     def _exec_single(step_act: str, step_dec: dict, obs_cur: dict, label_status: str) -> str:
         if step_act == "click_elem":
@@ -956,13 +1048,14 @@ def run_autopilot(
             _mc.activate(bkey)
         except Exception:
             pass
-        _set_overlay(bkey, "JARVIS Working… Inspecting page")
+        _overlay("JARVIS Working… Inspecting page")
         time.sleep(0.2)
 
         step_num = 0
+        steer_boosts = 0
         while step_num < steps_limit:
             step_num += 1
-            if stop_ev.is_set():
+            if stop_ev.is_set() or not _is_token_current(task_token):
                 final_msg = f"Stopped after {len(history)} step(s)."
                 break
 
@@ -973,11 +1066,19 @@ def run_autopilot(
 
             obs = _observe_page(bkey)
             cur_url = str((obs.get("dom") or {}).get("url") or "")
+            cur_state_sig = _page_state_signature(obs)
             decision = _decide_next_step(
                 live_goal, obs, history,
                 steer_notes=steer_snapshot,
                 checklist=checklist,
             )
+
+            # A newer task may have replaced this one while the model was
+            # thinking. NEVER execute a stale decision against the new task.
+            if stop_ev.is_set() or not _is_token_current(task_token):
+                final_msg = f"Stopped after {len(history)} step(s)."
+                break
+
             if not isinstance(decision, dict) or (not decision.get("action") and not decision.get("actions")):
                 final_msg = (
                     f"Paused after {len(history)} action(s) because the next UI step was unclear. "
@@ -1003,7 +1104,8 @@ def run_autopilot(
                 status = str(decision.get("status") or decision.get("reason") or decision.get("thought") or act).strip()
 
             with _STOP_LOCK:
-                _CURRENT_STEP = status
+                if _ACTIVE_TOKEN == task_token:
+                    _CURRENT_STEP = status
                 steer_arrived = (_STEER_VERSION > seen_steer_ver)
 
             # CRITICAL MID-THOUGHT STEER GUARD: if a new live `steer` instruction
@@ -1014,26 +1116,54 @@ def run_autopilot(
             # and re-observe/re-decide with the new live instruction!
             if steer_arrived and not stop_ev.is_set():
                 _log("Live user update arrived mid-step — discarding stale decision and re-evaluating immediately!")
-                steps_limit = min(30, max(steps_limit, step_num + 12))
+                if steer_boosts < 4:
+                    steer_boosts += 1
+                    steps_limit = min(30, max(steps_limit, step_num + 12))
                 step_num = max(0, step_num - 1)
                 repeat_count = 0
+                last_sig = ""
+                last_state_sig = ""
+                checklist_blocks = 0
+                # The old checklist may describe the superseded instruction
+                # (e.g. Traffic campaign when the user just said Engagement).
+                # Let the planner rebuild it from the live update + history
+                # instead of blocking done forever on stale unchecked items.
+                checklist = []
                 if act in ("done", "need_input"):
                     history.append(f"{act} (previous sub-goal complete; applying new live user update)")
+                history.append("LIVE_UPDATE: checklist reset to reflect the latest user instruction.")
                 continue
 
-            _set_overlay(bkey, f"JARVIS Working… {status}")
+            _overlay(f"JARVIS Working… {status}")
             _log(f"Step {step_num}/{steps_limit}: {act} — {status}")
 
-            # CHECKLIST HONESTY GATE: do not accept premature `done` if items remain unfinished!
+            # CHECKLIST HONESTY GATE: do not accept premature `done` if items remain unfinished,
+            # but also never trap the loop in endless done -> guard -> done cycles.
             if act == "done" and checklist:
                 unfinished = [c["item"] for c in checklist if not c.get("done")]
-                if unfinished and step_num < steps_limit:
+                if unfinished:
+                    checklist_blocks += 1
+                    if checklist_blocks >= 2 or step_num >= steps_limit:
+                        _log(f"Checklist gate stopping loop — unverified items: {unfinished}")
+                        final_msg = (
+                            "NEEDS_INPUT: Paused because these checklist items could not be "
+                            "visibly verified yet: " + "; ".join(unfinished[:4])
+                            + ". Tell me how to proceed, or say continue and I will retry."
+                        )
+                        break
                     _log(f"Checklist gate blocked premature done — still remaining: {unfinished}")
                     history.append(
-                        f"CHECKLIST_GUARD: Cannot finish yet! Unfinished items still remaining: {', '.join(unfinished)}. "
-                        "Complete and visibly verify them now."
+                        f"CHECKLIST_GUARD: Cannot finish yet! Unfinished items still remaining: "
+                        f"{', '.join(unfinished)}. Complete and visibly verify them now, OR "
+                        "return need_input if an item is blocked/impossible. Update the checklist "
+                        "to match reality; do NOT return done again while items are unfinished."
                     )
+                    repeat_count = 0
+                    last_sig = ""
+                    last_state_sig = ""
                     continue
+                else:
+                    checklist_blocks = 0
 
             if act == "done":
                 summary = str(decision.get("summary") or "Completed the requested browser task.").strip()
@@ -1047,38 +1177,42 @@ def run_autopilot(
                 final_msg = f"NEEDS_INPUT: {prefix}{q}"
                 break
 
-            # Loop guard: detect repeated no-op clicks at the same spot with no URL change
+            # General loop guard: any action repeated while the page state is
+            # unchanged is making no progress (not just clicks!). Allow a wait
+            # to poll a little longer before breaking it.
             sig = _action_signature(act, step_actions[0])
-            if act in ("click_elem", "click_xy") and sig == last_sig and cur_url == last_url:
+            if sig == last_sig and cur_state_sig == last_state_sig:
                 repeat_count += 1
             else:
                 repeat_count = 0
             last_sig = sig
             last_url = cur_url
+            last_state_sig = cur_state_sig
+            repeat_limit = 3 if act == "wait" else 2
 
-            if repeat_count >= 2:
-                # 3rd identical click with no page change — stop looping cleanly!
+            if repeat_count >= repeat_limit:
+                # Third identical no-progress action — stop looping cleanly!
                 # NEVER press Escape on Meta Ads Manager (that closes the campaign editor!).
-                if "adsmanager.facebook.com" not in cur_url.lower():
+                if act in ("click_elem", "click_xy") and "adsmanager.facebook.com" not in cur_url.lower():
                     try:
                         _mc.press_key(bkey, "escape")
                     except Exception:
                         pass
                 final_msg = (
-                    f"NEEDS_INPUT: Paused after {len(history)} step(s) because clicking '{status}' "
-                    "repeatedly had no effect (it may already be selected or waiting on your input). "
-                    "Please check the screen or tell me the next detail."
+                    f"NEEDS_INPUT: Paused after {len(history)} step(s) because '{act}' ({status}) "
+                    "repeated without changing the page (it may already be done, selected, or "
+                    "waiting on your input). Please check the screen or tell me the next detail."
                 )
                 break
 
             batch_outs: list[str] = []
             for bi, sa in enumerate(step_actions):
-                if stop_ev.is_set():
+                if stop_ev.is_set() or not _is_token_current(task_token):
                     break
                 sa_act = str(sa.get("action", "")).lower().strip()
                 sa_status = str(sa.get("status") or sa_act).strip()
                 if bi > 0:
-                    _set_overlay(bkey, f"JARVIS Working… {sa_status}")
+                    _overlay(f"JARVIS Working… {sa_status}")
                     time.sleep(0.28)
                 try:
                     out = _exec_single(sa_act, sa, obs, sa_status)
@@ -1087,11 +1221,12 @@ def run_autopilot(
                 batch_outs.append(f"{sa_act} ({sa_status}) -> {out}")
 
             entry = " && ".join(batch_outs)
-            if repeat_count == 1:
+            if repeat_count >= 1:
                 entry += (
-                    " [LOOP_WARNING: Clicking that same spot twice did NOT change the page — "
-                    "check the top-left header/URL; if already selected return done! "
-                    "Otherwise scroll or pick a DIFFERENT element.]"
+                    " [LOOP_WARNING: That same action repeated without changing the page — "
+                    "check whether it already succeeded; if the target is already selected/updated "
+                    "return done (with checklist updated), otherwise pick a DIFFERENT element/action "
+                    "or return need_input.]"
                 )
             history.append(entry)
 
@@ -1100,14 +1235,14 @@ def run_autopilot(
             wake_ev.clear()
             deadline = time.monotonic() + wait_s
             while time.monotonic() < deadline:
-                if stop_ev.is_set():
+                if stop_ev.is_set() or not _is_token_current(task_token):
                     final_msg = f"Stopped after {len(history)} step(s)."
                     break
                 if wake_ev.is_set():
                     wake_ev.clear()
                     break
                 time.sleep(0.08)
-            if stop_ev.is_set():
+            if stop_ev.is_set() or not _is_token_current(task_token):
                 break
 
         if not final_msg:
@@ -1119,17 +1254,23 @@ def run_autopilot(
             )
         return final_msg
     finally:
+        is_current = False
         with _STOP_LOCK:
-            if _STOP_EVENT is stop_ev:
+            if _ACTIVE_TOKEN == task_token and _STOP_EVENT is stop_ev:
+                is_current = True
                 _ACTIVE = False
+                _ACTIVE_TOKEN = 0
                 _CURRENT_STEP = ""
                 _LAST_RESULT = final_msg
-        _clear_overlay(
-            bkey,
-            finished_label="JARVIS Finished" if final_msg.startswith("Verified:") else "JARVIS Paused",
-        )
+        # A superseded task must NEVER clear the new task's overlay or speak a
+        # stale result. Only the still-current task finishes its own UI/voice.
+        if is_current:
+            _clear_overlay(
+                bkey,
+                finished_label="JARVIS Finished" if final_msg.startswith("Verified:") else "JARVIS Paused",
+            )
         # Announce completion/needs-input asynchronously back to the user via live voice
-        if speak is not None and final_msg and not stop_ev.is_set():
+        if is_current and speak is not None and final_msg and not stop_ev.is_set():
             try:
                 if final_msg.startswith("Verified:"):
                     cb = (
@@ -1162,8 +1303,14 @@ def start_autopilot(
     restart: bool = False,
 ) -> str:
     """Launch web autopilot in a non-blocking background thread so live voice
-    stays 100% responsive (no websocket timeouts!) and supports live steering."""
-    global _STOP_EVENT, _WAKE_EVENT, _WORKER_THREAD, _ACTIVE, _CURRENT_GOAL, _CURRENT_STEP, _LAST_RESULT
+    stays 100% responsive (no websocket timeouts!) and supports live steering.
+
+    Starting a task ALWAYS supersedes (cancels) any previous running task and
+    begins with a clean history/checklist/steer state. That prevents a new user
+    goal from being merged into the old goal and looping forever. Use
+    action='steer' only for live adjustments to the SAME task."""
+    global _STOP_EVENT, _WAKE_EVENT, _WORKER_THREAD, _ACTIVE, _ACTIVE_TOKEN
+    global _TASK_GEN, _CURRENT_GOAL, _CURRENT_STEP, _LAST_RESULT, _STEER_VERSION
 
     goal = (goal or "").strip()
     if not goal:
@@ -1173,27 +1320,25 @@ def start_autopilot(
     if platform.system() != "Darwin" or not _mc.app_name(bkey):
         return "browser_autopilot currently supports Chromium browsers on macOS."
 
-    # If autopilot is ALREADY running and restart wasn't explicitly requested,
-    # steer the running session live instead of restarting or blocking!
-    if not restart and is_autopilot_running():
-        steered = steer_autopilot(goal)
-        if steered:
-            return steered
-
     stop_ev = threading.Event()
     wake_ev = threading.Event()
     with _STOP_LOCK:
-        if _STOP_EVENT is not None:
-            _STOP_EVENT.set()
-        if _WAKE_EVENT is not None:
-            _WAKE_EVENT.set()
+        old_stop, old_wake = _STOP_EVENT, _WAKE_EVENT
+        if old_stop is not None:
+            old_stop.set()
+        if old_wake is not None:
+            old_wake.set()
+        _TASK_GEN += 1
+        task_token = _TASK_GEN
         _STOP_EVENT = stop_ev
         _WAKE_EVENT = wake_ev
         _ACTIVE = True
+        _ACTIVE_TOKEN = task_token
         _CURRENT_GOAL = goal
         _CURRENT_STEP = "Starting…"
         _LAST_RESULT = ""
         _STEER_INSTRUCTIONS.clear()
+        _STEER_VERSION += 1
 
     def _bg() -> None:
         run_autopilot(
@@ -1204,6 +1349,7 @@ def start_autopilot(
             speak=speak,
             _stop_ev=stop_ev,
             _wake_ev=wake_ev,
+            _task_token=task_token,
         )
 
     th = threading.Thread(target=_bg, name="jarvis-web-autopilot", daemon=True)
@@ -1281,14 +1427,16 @@ TOOL = {
         "SPEECH RULE: When calling this tool, speak ONLY 2–4 natural human words "
         "naming the specific action (e.g. 'কবিতা অ্যাকাউন্ট খুলছি।', 'নামটা বসাচ্ছি।', "
         "'বাজেট ৫ ডলার দিচ্ছি।') — NEVER say 'অটোমেশন', 'অটোপাইলট', 'ব্যাকগ্রাউন্ডে', "
-        "'অটোমেটেড ব্রাউজার', or 'বিশেষ টুল'! Actions: run | steer | stop | status."
+        "'অটোমেটেড ব্রাউজার', or 'বিশেষ টুল'! Actions: run | steer | stop | status. "
+        "action='run' starts a NEW task and cleanly replaces any previous running "
+        "task; action='steer' is ONLY for adjusting the same currently running task."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "run (default, starts task or updates active task) | steer (send live update mid-task) | stop | status",
+                "description": "run (default, starts a NEW task and replaces any previous running task) | steer (live update to the CURRENT task only) | stop | status",
             },
             "goal": {
                 "type": "STRING",

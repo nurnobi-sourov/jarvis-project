@@ -132,6 +132,7 @@ class _AgentCursorOverlay(QWidget):
             Qt.WindowType.Tool
             | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus
         )
         # Qt documents WindowTransparentForInput as unsupported on macOS.
         # Cocoa's NSWindow.ignoresMouseEvents is applied below instead.
@@ -197,6 +198,12 @@ class _AgentCursorOverlay(QWidget):
             if native_window is None:
                 raise RuntimeError("Qt cursor overlay has no native NSWindow")
             native_window.setIgnoresMouseEvents_(True)
+            try:
+                # Float above Chrome & fullscreen spaces (NSStatusWindowLevel + 1 = 26)
+                native_window.setLevel_(26)
+                native_window.setCollectionBehavior_((1 << 0) | (1 << 8))
+            except Exception:
+                pass
             if not native_window.ignoresMouseEvents():
                 raise RuntimeError("NSWindow did not enable mouse-event passthrough")
             self._native_window = native_window
@@ -280,7 +287,15 @@ class _AgentCursorOverlay(QWidget):
         self._target = QPointF(x - self._desktop.x(), y - self._desktop.y())
         self._started_at = time.monotonic()
         self._duration = min(0.45, max(0.0, duration))
-        self.raise_()
+        # On macOS, calling Qt's self.raise_() activates the entire Python app
+        # and pulls MainWindow in front of Chrome! Use orderFrontRegardless() instead.
+        if _OS == "Darwin" and self._native_window is not None:
+            try:
+                self._native_window.orderFrontRegardless()
+            except Exception:
+                pass
+        else:
+            self.raise_()
         if self._duration <= 0.01:
             self._pos = QPointF(self._target)
             self._frame_timer.stop()
@@ -289,12 +304,12 @@ class _AgentCursorOverlay(QWidget):
         if self._agent_active:
             self._hide_timer.stop()
         else:
-            self._hide_timer.start(max(900, int(self._duration * 1000) + 900))
+            self._hide_timer.start(max(1500, int(self._duration * 1000) + 1400))
         self.update(old.united(self._cursor_rect(self._pos)))
 
     @staticmethod
     def _cursor_rect(pos: QPointF) -> QRect:
-        return QRect(int(pos.x()), int(pos.y()), 76, 50)
+        return QRect(int(pos.x()) - 10, int(pos.y()) - 10, 100, 68)
 
     def _animate_frame(self) -> None:
         old = self._cursor_rect(self._pos)
@@ -321,29 +336,193 @@ class _AgentCursorOverlay(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.translate(self._pos)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 229, 255, 40))
-        painter.drawEllipse(QPointF(9, 13), 12, 12)
+        # Bright neon-cyan halo so the dedicated JARVIS cursor stands out on dark & light screens
+        painter.setBrush(QColor(0, 229, 255, 72))
+        painter.drawEllipse(QPointF(10, 14), 16, 16)
 
         arrow = QPainterPath()
         arrow.moveTo(1, 1)
-        arrow.lineTo(1, 28)
-        arrow.lineTo(8, 21)
-        arrow.lineTo(14, 33)
-        arrow.lineTo(19, 30)
-        arrow.lineTo(13, 18)
-        arrow.lineTo(25, 18)
+        arrow.lineTo(1, 29)
+        arrow.lineTo(8, 22)
+        arrow.lineTo(14, 34)
+        arrow.lineTo(19, 31)
+        arrow.lineTo(13, 19)
+        arrow.lineTo(26, 19)
         arrow.closeSubpath()
-        painter.setPen(QPen(QColor(0, 229, 255), 1.5))
-        painter.setBrush(QColor(5, 12, 25, 245))
+        painter.setPen(QPen(QColor(255, 255, 255, 235), 2.0))
+        painter.setBrush(QColor(0, 212, 255, 245))
         painter.drawPath(arrow)
 
-        badge = QRectF(22, 17, 48, 18)
-        painter.setPen(QPen(QColor(0, 229, 255, 220), 1))
-        painter.setBrush(QColor(5, 12, 25, 235))
-        painter.drawRoundedRect(badge, 7, 7)
-        painter.setPen(QColor(158, 247, 255))
+        badge = QRectF(23, 18, 54, 19)
+        painter.setPen(QPen(QColor(0, 229, 255, 240), 1.3))
+        painter.setBrush(QColor(6, 14, 28, 242))
+        painter.drawRoundedRect(badge, 9, 9)
+        painter.setPen(QColor(190, 250, 255))
         painter.setFont(QFont("Arial", 8, QFont.Weight.Bold))
         painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, "JARVIS")
+
+
+class _FloatingControlPill(QWidget):
+    """Skydive-style draggable always-on-top floating pill for JARVIS.
+
+    Shows live status (LISTENING / THINKING / SPEAKING / MUTED), can be dragged
+    anywhere on screen, and has a 1-click Stop/Off button that halts running
+    automation or toggles listening mute. Double-click raises the main window.
+    """
+
+    _state_sig = pyqtSignal(str)
+    _mute_sig = pyqtSignal(bool)
+
+    def __init__(self, on_stop_or_toggle, on_raise_main):
+        super().__init__(None)
+        self._on_stop_or_toggle = on_stop_or_toggle
+        self._on_raise_main = on_raise_main
+        self._drag_offset: QPointF | None = None
+        self._state = "LISTENING"
+        self._muted = False
+
+        flags = (
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+        )
+        self.setWindowFlags(flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setFixedSize(196, 38)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(12, 5, 8, 5)
+        layout.setSpacing(8)
+
+        self._dot = QLabel("●")
+        self._dot.setStyleSheet("color: #00e5ff; font-size: 13px; background: transparent;")
+        layout.addWidget(self._dot)
+
+        self._label = QLabel("JARVIS · Live")
+        self._label.setStyleSheet(
+            "color: #e8f8ff; font-size: 11px; font-weight: 700; "
+            "letter-spacing: 0.4px; background: transparent;"
+        )
+        layout.addWidget(self._label, 1)
+
+        self._btn = QPushButton("OFF")
+        self._btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn.setFixedSize(46, 24)
+        self._btn.setStyleSheet(
+            "QPushButton { background: rgba(255, 82, 82, 0.22); color: #ff9a9a; "
+            "border: 1px solid rgba(255, 107, 107, 0.65); border-radius: 12px; "
+            "font-size: 10px; font-weight: 700; }"
+            "QPushButton:hover { background: rgba(255, 82, 82, 0.42); color: #ffffff; }"
+        )
+        self._btn.clicked.connect(self._handle_btn)
+        layout.addWidget(self._btn)
+
+        # Position at top-center of primary screen
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            geo = screen.availableGeometry()
+            self.move(geo.x() + (geo.width() - self.width()) // 2, geo.y() + 10)
+        else:
+            self.move(620, 36)
+
+        self._state_sig.connect(self._apply_state)
+        self._mute_sig.connect(self._apply_mute)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if _OS == "Darwin":
+            try:
+                import objc
+                from ctypes import c_void_p
+                nv = objc.objc_object(c_void_p=c_void_p(int(self.winId())))
+                nw = nv.window()
+                if nw is not None:
+                    nw.setLevel_(25)
+                    nw.setCollectionBehavior_((1 << 0) | (1 << 8))
+            except Exception:
+                pass
+
+    def _handle_btn(self) -> None:
+        try:
+            self._on_stop_or_toggle()
+        except Exception:
+            pass
+
+    def set_state_safe(self, state: str) -> None:
+        self._state_sig.emit(str(state or "LISTENING"))
+
+    def set_muted_safe(self, muted: bool) -> None:
+        self._mute_sig.emit(bool(muted))
+
+    def _apply_state(self, state: str) -> None:
+        self._state = (state or "LISTENING").upper()
+        self._refresh_visuals()
+
+    def _apply_mute(self, muted: bool) -> None:
+        self._muted = bool(muted)
+        self._refresh_visuals()
+
+    def _refresh_visuals(self) -> None:
+        if self._muted:
+            self._dot.setStyleSheet("color: #ff6b6b; font-size: 13px; background: transparent;")
+            self._label.setText("JARVIS · Off")
+            self._btn.setText("ON")
+            self._btn.setStyleSheet(
+                "QPushButton { background: rgba(64, 227, 159, 0.22); color: #7dffca; "
+                "border: 1px solid rgba(64, 227, 159, 0.7); border-radius: 12px; "
+                "font-size: 10px; font-weight: 700; }"
+                "QPushButton:hover { background: rgba(64, 227, 159, 0.42); color: #ffffff; }"
+            )
+            return
+
+        color_map = {
+            "THINKING": ("#ffb84e", "JARVIS · Working"),
+            "SPEAKING": ("#40e39f", "JARVIS · Speaking"),
+            "SLEEPING": ("#8b6bff", "JARVIS · Sleep"),
+        }
+        dot_c, txt = color_map.get(self._state, ("#00e5ff", "JARVIS · Live"))
+        self._dot.setStyleSheet(f"color: {dot_c}; font-size: 13px; background: transparent;")
+        self._label.setText(txt)
+        self._btn.setText("OFF")
+        self._btn.setStyleSheet(
+            "QPushButton { background: rgba(255, 82, 82, 0.22); color: #ff9a9a; "
+            "border: 1px solid rgba(255, 107, 107, 0.65); border-radius: 12px; "
+            "font-size: 10px; font-weight: 700; }"
+            "QPushButton:hover { background: rgba(255, 82, 82, 0.42); color: #ffffff; }"
+        )
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
+        p.setBrush(QColor(8, 16, 30, 232))
+        border_c = QColor(255, 107, 107, 175) if self._muted else QColor(0, 229, 255, 185)
+        p.setPen(QPen(border_c, 1.4))
+        p.drawRoundedRect(r, 18.0, 18.0)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_offset = event.globalPosition() - QPointF(self.frameGeometry().topLeft())
+            event.accept()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_offset is not None and (event.buttons() & Qt.MouseButton.LeftButton):
+            pos = event.globalPosition() - self._drag_offset
+            self.move(int(pos.x()), int(pos.y()))
+            event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:
+        self._drag_offset = None
+        event.accept()
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        try:
+            self._on_raise_main()
+        except Exception:
+            pass
+        event.accept()
 
 
 def _sans_family() -> str:
@@ -8424,9 +8603,43 @@ class JarvisUI:
         self._app.setStyle("Fusion")
         self._win = MainWindow(face_path)
         self._agent_cursor = _AgentCursorOverlay()
+        self._floating_pill = _FloatingControlPill(
+            on_stop_or_toggle=self._pill_stop_or_toggle,
+            on_raise_main=self._pill_raise_main,
+        )
         self._app.aboutToQuit.connect(self._agent_cursor._hide_cursor)
+        self._app.aboutToQuit.connect(self._floating_pill.close)
         self.root = _RootShim(self._app)
         self._win.show()
+        self._floating_pill.show()
+
+    def _pill_stop_or_toggle(self) -> None:
+        stopped_any = False
+        try:
+            from actions import browser_autopilot as _bap_p
+            if _bap_p.is_autopilot_running():
+                _bap_p.stop_autopilot()
+                stopped_any = True
+        except Exception:
+            pass
+        try:
+            from actions import _mac_chrome as _mc_p
+            if _mc_p.is_auto_scrolling():
+                _mc_p.stop_auto_scroll()
+                stopped_any = True
+        except Exception:
+            pass
+        if not stopped_any:
+            self._win._toggle_mute()
+            self._floating_pill.set_muted_safe(self._win._muted)
+
+    def _pill_raise_main(self) -> None:
+        try:
+            self._win.showNormal()
+            self._win.raise_()
+            self._win.activateWindow()
+        except Exception:
+            pass
 
     @property
     def muted(self) -> bool:
@@ -8616,6 +8829,11 @@ class JarvisUI:
 
     def set_state(self, state: str):
         self._win._state_sig.emit(state)
+        try:
+            self._floating_pill.set_state_safe(state)
+            self._floating_pill.set_muted_safe(self._win._muted)
+        except Exception:
+            pass
 
     def write_log(self, text: str):
         self._win._log_sig.emit(text)

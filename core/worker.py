@@ -56,6 +56,15 @@ Notifier = Callable[[str], None]
 DeclarationProvider = Callable[[], list[dict]]
 
 
+def _args_key(tool: str, args: dict | None) -> str:
+    """Stable fingerprint of a tool call used to block identical retries."""
+    try:
+        payload = json.dumps(args or {}, sort_keys=True, ensure_ascii=False, default=str)
+    except Exception:
+        payload = repr(sorted((args or {}).items(), key=lambda kv: str(kv[0])))
+    return f"{tool}::{payload}"
+
+
 class TaskWorker:
     """Owns one asyncio task that drains ready steps from the SQLite store.
 
@@ -199,6 +208,7 @@ class TaskWorker:
         verify = step.get("verify") or {}
         task_id = step["task_id"]
         repairs = 0
+        attempted_keys: set[str] = {_args_key(tool, args)}
         _journal.write("step_start", task_id=task_id, step_id=sid,
                        tool=tool, verb=verb, args=args)
         try:
@@ -236,9 +246,11 @@ class TaskWorker:
                     _journal.write("step_error", step_id=sid, tool=tool,
                                    args=args, error=err, repairs=repairs)
                     if repairs < _MAX_REPAIRS:
-                        patched = await self._repair(step, args, err)
+                        patched = await self._repair(
+                            step, args, err, attempted_keys=attempted_keys)
                         if patched is not None:
                             args = patched
+                            attempted_keys.add(_args_key(tool, args))
                             repairs += 1
                             continue
                     _tasks.set_step_status(sid, "failed", error=err)
@@ -259,10 +271,13 @@ class TaskWorker:
                                verify=verify, result=str(result)[:400],
                                why=why, repairs=repairs)
                 if repairs < _MAX_REPAIRS:
-                    patched = await self._repair(step, args, why,
-                                                  last_result=str(result)[:400])
+                    patched = await self._repair(
+                        step, args, why,
+                        last_result=str(result)[:400],
+                        attempted_keys=attempted_keys)
                     if patched is not None:
                         args = patched
+                        attempted_keys.add(_args_key(tool, args))
                         repairs += 1
                         continue
                 _tasks.set_step_status(sid, "failed",
@@ -280,10 +295,13 @@ class TaskWorker:
             self._maybe_finalise_task(task_id)
 
     async def _repair(self, step: dict, last_args: dict, error: str,
-                      last_result: str | None = None) -> dict | None:
+                      last_result: str | None = None,
+                      attempted_keys: set[str] | None = None) -> dict | None:
         """Ask the SMART model for a single retry with adjusted args.
         Returns a replacement `args` dict, or None when repair is not
-        appropriate. Never calls another tool itself — just rewrites args."""
+        appropriate. Never calls another tool itself — just rewrites args.
+        Identical args that were already attempted are rejected so the loop
+        cannot spin on the same failing call."""
         prompt = (
             "You are the repair brain of a voice-assistant agent. A tool call "
             "failed. Decide if a SINGLE retry with adjusted arguments might "
@@ -311,6 +329,13 @@ class TaskWorker:
         new_args = resp.get("args")
         if not isinstance(new_args, dict):
             return None
+        if attempted_keys is not None:
+            key = _args_key(step.get("tool", ""), new_args)
+            if key in attempted_keys:
+                _journal.write("step_repair_skip", step_id=step["id"],
+                               tool=step["tool"], args=new_args,
+                               reason="identical args already attempted")
+                return None
         _journal.write("step_repair", step_id=step["id"],
                        tool=step["tool"], old=last_args, new=new_args)
         self._notify(f"SYS: ↻ retrying {step.get('verb')} with repair")
@@ -334,10 +359,24 @@ class TaskWorker:
         task = _tasks.get_task(task_id)
         if not task:
             return False
-        done_steps = [
-            s for s in _tasks.task_steps(task_id)
-            if s.get("status") == "done"
+        all_steps = _tasks.task_steps(task_id)
+        done_steps = [s for s in all_steps if s.get("status") == "done"]
+        failed_history = [
+            {
+                "verb": s.get("verb", "?"),
+                "tool": s.get("tool", "?"),
+                "args": s.get("args") or {},
+                "error": s.get("error") or "",
+            }
+            for s in all_steps
+            if s.get("status") == "failed"
         ]
+        failed_keys = {
+            _args_key(f["tool"], f["args"]) for f in failed_history
+        }
+        failed_keys.add(_args_key(
+            failed_step.get("tool", ""), failed_step.get("args") or {},
+        ))
         try:
             declarations = list(self._declarations() or [])
         except Exception as e:
@@ -355,6 +394,7 @@ class TaskWorker:
                     failure_reason=reason,
                     declarations=declarations,
                     log=lambda m: print(m),
+                    failed_steps=failed_history,
                 ),
             )
         except _planner.PlanError as e:
@@ -368,6 +408,30 @@ class TaskWorker:
             return False
         if not new_steps:
             return False
+        # Never accept an identical failed tool+args step again — that is the
+        # replan re-loop. Filter duplicates and prune deps pointing at them.
+        kept_steps: list[dict] = []
+        dropped_ids: set[int] = set()
+        for s in new_steps:
+            tool_name = str(s.get("tool") or "")
+            if (tool_name != "speak"
+                    and _args_key(tool_name, s.get("args") or {}) in failed_keys):
+                dropped_ids.add(int(s.get("id", 0)))
+                _journal.write("replan_duplicate_dropped", task_id=task_id,
+                               step_id=failed_step["id"], tool=tool_name,
+                               args=s.get("args") or {})
+                continue
+            kept_steps.append(s)
+        if not kept_steps:
+            _journal.write("replan_rejected", task_id=task_id,
+                           step_id=failed_step["id"],
+                           reason="replanner only proposed already-failed steps")
+            return False
+        if dropped_ids:
+            for s in kept_steps:
+                s["deps"] = [d for d in (s.get("deps") or [])
+                             if int(d) not in dropped_ids]
+        new_steps = kept_steps
         try:
             row_ids = _planner.commit_replan(task_id, new_steps)
         except Exception as e:
@@ -384,6 +448,11 @@ class TaskWorker:
         return True
 
     def _maybe_finalise_task(self, task_id: int) -> None:
+        task = _tasks.get_task(task_id)
+        # A task explicitly cancelled/superseded by a newer task must never be
+        # resurrected as done/failed by a late-finishing in-flight step.
+        if task and task.get("status") == "cancelled":
+            return
         steps = _tasks.task_steps(task_id)
         if not steps:
             return

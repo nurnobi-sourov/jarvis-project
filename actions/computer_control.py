@@ -248,6 +248,70 @@ def _quartz_drag(x1: float, y1: float, x2: float, y2: float, duration: float = 0
         return False
 
 
+def is_accessibility_trusted() -> bool | None:
+    """Return True/False for macOS Accessibility permission, or None if unknown."""
+    if platform.system() != "Darwin":
+        return None
+    try:
+        from ApplicationServices import AXIsProcessTrusted
+        return bool(AXIsProcessTrusted())
+    except Exception:
+        return None
+
+
+def _quartz_click(
+    x: float,
+    y: float,
+    button: str = "left",
+    clicks: int = 1,
+    hold_s: float = 0.045,
+) -> bool:
+    """Reliable trusted OS click on macOS via CoreGraphics Quartz.
+
+    Unlike pyautogui.click (which posts Down+Up with 0ms gap and no clickState),
+    this hovers briefly, sets kCGMouseEventClickState, and holds the button for
+    ~45ms so Chrome/YouTube's HTML5 player reliably registers a trusted click.
+    """
+    if platform.system() != "Darwin":
+        return False
+    try:
+        import Quartz
+        fx, fy = float(x), float(y)
+        btn_l = (button or "left").lower()
+        if btn_l == "right":
+            down_t = Quartz.kCGEventRightMouseDown
+            up_t = Quartz.kCGEventRightMouseUp
+            btn_c = Quartz.kCGMouseButtonRight
+        elif btn_l == "middle":
+            down_t = Quartz.kCGEventOtherMouseDown
+            up_t = Quartz.kCGEventOtherMouseUp
+            btn_c = Quartz.kCGMouseButtonCenter
+        else:
+            down_t = Quartz.kCGEventLeftMouseDown
+            up_t = Quartz.kCGEventLeftMouseUp
+            btn_c = Quartz.kCGMouseButtonLeft
+
+        # Ensure the pointer is positioned & hovering at target before pressing.
+        mv = Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventMouseMoved, (fx, fy), btn_c)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, mv)
+        time.sleep(0.025)
+
+        count = max(1, int(clicks))
+        for c in range(1, count + 1):
+            down = Quartz.CGEventCreateMouseEvent(None, down_t, (fx, fy), btn_c)
+            Quartz.CGEventSetIntegerValueField(down, Quartz.kCGMouseEventClickState, c)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, down)
+            time.sleep(max(0.015, float(hold_s)))
+            up = Quartz.CGEventCreateMouseEvent(None, up_t, (fx, fy), btn_c)
+            Quartz.CGEventSetIntegerValueField(up, Quartz.kCGMouseEventClickState, c)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
+            if c < count:
+                time.sleep(0.04)
+        return True
+    except Exception:
+        return False
+
+
 def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
     _require_pyautogui()
     if x is not None and y is not None:
@@ -259,7 +323,8 @@ def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
                 _show_agent_cursor(xi, yi, 0.12, (cx, cy))
             except Exception:
                 _show_agent_cursor(xi, yi, 0.12)
-        pyautogui.click(xi, yi, button=button, clicks=clicks)
+        if not _quartz_click(xi, yi, button=button, clicks=clicks):
+            pyautogui.click(xi, yi, button=button, clicks=clicks)
         return f"{'Double-c' if clicks == 2 else 'C'}licked ({xi}, {yi}) [{button}]"
     pyautogui.click(button=button, clicks=clicks)
     return f"Clicked at current position [{button}]"

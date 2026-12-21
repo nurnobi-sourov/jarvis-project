@@ -55,6 +55,7 @@ from memory.memory_manager import (
     load_memory, update_memory, format_memory_for_prompt,
     save_session_summary, pop_last_session,
     search_memory, set_trim_notifier,
+    append_recent_turn, format_recent_context_for_prompt, load_recent_turns,
 )
 
 # The file-backed tools (open_app, web_search, browser_control, …) are no longer
@@ -756,6 +757,18 @@ class JarvisLive:
         self._proactive        = ProactiveEngine()
         self._last_user_speech = time.monotonic()  # updated on every user utterance
         self._session_log: list[str] = []          # conversation turns for end-of-session summary
+        # Restore the short recent-conversation tail from the previous process
+        # into the in-memory context buffer so context_recall can see it too.
+        try:
+            from core import context_buffer as _cb_init
+            for _turn in load_recent_turns()[-16:]:
+                _cb_init.record(
+                    "conversation:" + str(_turn.get("role") or "user"),
+                    str(_turn.get("text") or ""),
+                    meta={"restored": True},
+                )
+        except Exception as _ctx_init_err:
+            print(f"[JARVIS] Recent context restore note: {_ctx_init_err}")
         # Most recent emotional reading from the user's last utterance — set by
         # the receive loop so the proactive engine and tone-sensitive branches
         # can read it without re-running the detector. None until the first
@@ -1127,6 +1140,18 @@ class JarvisLive:
         if self._wake_enabled and not self._awake:
             self.ui.write_log("SYS: I'm asleep — say 'Hey Jarvis' or tap WAKE NOW first.")
             return
+        try:
+            clean = str(text or "").strip()
+            if clean:
+                self._last_user_text = clean
+                line = f"User: {clean}"
+                if not self._session_log or self._session_log[-1] != line:
+                    self._session_log.append(line)
+                from core import context_buffer as _cb_text
+                _cb_text.record("conversation:user", f"(typed) {clean[:500]}")
+                append_recent_turn("user", clean)
+        except Exception as _text_ctx_err:
+            print(f"[JARVIS] Text command context note: {_text_ctx_err}")
         asyncio.run_coroutine_threadsafe(
             self.session.send_client_content(
                 turns={"role": "user", "parts": [{"text": text}]},
@@ -1375,9 +1400,17 @@ class JarvisLive:
             ),
         })
 
+        recent_ctx = ""
+        try:
+            recent_ctx = format_recent_context_for_prompt(max_turns=14, max_chars=3200)
+        except Exception as _recent_err:
+            print(f"[JARVIS] Recent context format note: {_recent_err}")
+
         parts = [time_ctx, identity_ctx]
         if mem_str:
             parts.append(mem_str)
+        if recent_ctx:
+            parts.append(recent_ctx)
         parts.append(sys_prompt)
 
         cfg = dict(
@@ -1493,6 +1526,18 @@ class JarvisLive:
                             f"{fc.name}: {summary[:240]}"
                         )
                         self._assistant_audio_since_tool = False
+                try:
+                    from core import context_buffer as _cb_tool
+                    _args_short = json.dumps(dict(fc.args or {}), ensure_ascii=False)[:180]
+                    _res_short = ""
+                    if isinstance(payload, dict):
+                        _res_short = str(payload.get("result") or payload.get("error") or "").strip()
+                    _cb_tool.record(
+                        "tool:" + str(fc.name),
+                        f"{fc.name}({_args_short}) -> {_res_short[:240]}",
+                    )
+                except Exception:
+                    pass
             except Exception:
                 pass
             return result
@@ -1502,6 +1547,41 @@ class JarvisLive:
     async def _execute_tool_inner(self, fc) -> types.FunctionResponse:
         name = fc.name
         args = dict(fc.args or {})
+
+        # Prevent infinite identical tool-call loops (e.g. Live model repeatedly
+        # calling browser_control(click_video, sort="popular") after it already succeeded).
+        _repeatable_actions = {
+            "scroll", "wait", "press", "keystroke", "shortcut",
+            "get_state", "get_url", "get_text", "list_tabs",
+            "volume_up", "volume_down", "brightness_up", "brightness_down",
+        }
+        _act_val = str(args.get("action") or "").strip().lower()
+        if _act_val not in _repeatable_actions and name not in ("screen_process", "context_recall"):
+            try:
+                _call_sig = f"{name}::{json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)}"
+                _now_tc = time.monotonic()
+                _u_ts = getattr(self, "_last_user_speech", 0.0)
+                _hist = getattr(self, "_recent_tool_sigs", None)
+                if _hist is None:
+                    _hist = []
+                    self._recent_tool_sigs = _hist
+                # Prune old entries (>20s)
+                _hist[:] = [h for h in _hist if (_now_tc - h[1]) < 20.0]
+                if any(h[0] == _call_sig and h[2] == _u_ts for h in _hist):
+                    print(f"[JARVIS] 🛡️ Blocked duplicate loop call: {name} {args}")
+                    return types.FunctionResponse(
+                        id=fc.id,
+                        name=name,
+                        response={
+                            "result": (
+                                "ALREADY COMPLETED moments ago — do NOT call this tool again. "
+                                "Stop calling tools and give a brief confirmation to the user now."
+                            )
+                        },
+                    )
+                _hist.append((_call_sig, _now_tc, _u_ts))
+            except Exception:
+                pass
 
         print(f"[JARVIS] 🔧 {name}  {args}")
         try:
@@ -1727,9 +1807,31 @@ class JarvisLive:
                                     goal, decls, log=lambda m: print(m)),
                             )
                             task_id = agent_planner.commit_plan(goal, steps)
+                            # A brand-new task supersedes any still-active old
+                            # task(s). Leaving a stale planned/running task in
+                            # the queue makes the new task fight it for browser
+                            # and tool access and looks like a re-loop.
+                            _replaced_ids: list[int] = []
+                            try:
+                                for _old in agent_tasks.list_tasks(
+                                    status=["planned", "running", "awaiting_user"],
+                                    limit=20,
+                                ):
+                                    old_id = int(_old["id"])
+                                    if old_id == int(task_id):
+                                        continue
+                                    agent_tasks.cancel_task(old_id)
+                                    _replaced_ids.append(old_id)
+                            except Exception as _cancel_err:
+                                print(f"[Agent] Supersede note: {_cancel_err}")
                             result = (f"Planned task #{task_id} with "
                                       f"{len(steps)} step(s). Worker will "
                                       f"announce each one as it finishes.")
+                            if _replaced_ids:
+                                result += (
+                                    " Superseded previous active task(s): "
+                                    + ", ".join(f"#{i}" for i in _replaced_ids) + "."
+                                )
                             self.ui.write_log(
                                 f"SYS: 📋 Task #{task_id} planned "
                                 f"({len(steps)} step(s))."
@@ -2437,6 +2539,27 @@ class JarvisLive:
                                         ):
                                             _bap_brk.stop_autopilot()
                                             print(f"[JARVIS] 🛑 Web autopilot stopped instantly on '{txt}'")
+                                    # Instant <100ms local media reflex (pause / unmute / mute)
+                                    # so YouTube & Facebook Reels react immediately without waiting
+                                    # 5s for an LLM tool round-trip.
+                                    _now_rx = time.monotonic()
+                                    if (_now_rx - getattr(self, "_last_media_reflex_ts", 0.0)) > 1.8:
+                                        _media_act = None
+                                        if re.search(r"(?:পজ\s*কর|ভিডিও(?:টা)?\s*পজ|pause\s+(?:the\s+)?(?:video|it|koro|kor)|^pause$)", _low_t):
+                                            _media_act = "pause"
+                                        elif re.search(r"(?:আনমিউট|সাউন্ড(?:টা)?\s*(?:অন|চালু|ঠিক)|রিলসের\s*সাউন্ড|unmute(?:\s+(?:the\s+)?(?:video|it|reel))?|sound\s+on)", _low_t):
+                                            _media_act = "unmute"
+                                        elif re.search(r"(?:^|\s)(?:মিউট\s*কর|mute\s+(?:the\s+)?(?:video|it|koro))", _low_t):
+                                            _media_act = "mute"
+                                        if _media_act and _mc_brk.is_running("chrome") and _mc_brk._frontmost_owner_name() == "Google Chrome":
+                                            self._last_media_reflex_ts = _now_rx
+                                            threading.Thread(
+                                                target=_mc_brk.seek_video,
+                                                args=("chrome",),
+                                                kwargs={"playback_action": _media_act},
+                                                daemon=True,
+                                            ).start()
+                                            print(f"[JARVIS] ⚡ Instant media reflex: {_media_act} on '{txt}'")
                                 except Exception:
                                     pass
 
@@ -2460,6 +2583,16 @@ class JarvisLive:
                                 self._last_out_logged = ""   # new exchange
                                 self.ui.write_log(f"You: {full_in}")
                                 self._session_log.append(f"User: {full_in}")
+                                try:
+                                    from core import context_buffer as _cb_user
+                                    _cb_user.record(
+                                        "conversation:user",
+                                        full_in[:600],
+                                        meta={"chars": len(full_in)},
+                                    )
+                                    append_recent_turn("user", full_in)
+                                except Exception as _ctx_user_err:
+                                    print(f"[JARVIS] User context note: {_ctx_user_err}")
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
                                         "type": "log", "speaker": "user",
@@ -2503,6 +2636,16 @@ class JarvisLive:
                                 self._last_out_logged = full_out
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
                                 self._session_log.append(f"{self._asst_name}: {full_out}")
+                                try:
+                                    from core import context_buffer as _cb_asst
+                                    _cb_asst.record(
+                                        "conversation:assistant",
+                                        full_out[:600],
+                                        meta={"chars": len(full_out)},
+                                    )
+                                    append_recent_turn("assistant", full_out)
+                                except Exception as _ctx_asst_err:
+                                    print(f"[JARVIS] Assistant context note: {_ctx_asst_err}")
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
                                         "type": "log", "speaker": "jarvis",
@@ -2789,11 +2932,10 @@ class JarvisLive:
     # ── Session memory ──────────────────────────────────────────────────────────
 
     async def _save_session_summary(self) -> None:
-        """Summarise the current session in 1-2 sentences and save to long_term.json."""
-        log = self._session_log
-        if len(log) < 3:          # need at least one exchange to be worth saving
+        """Summarise the current session and save to long_term.json."""
+        log = list(self._session_log)
+        if len(log) < 2:          # need at least one exchange to be worth saving
             return
-        self._session_log = []    # reset immediately so the next session starts clean
 
         memory = load_memory()
         lang_entry = memory.get("identity", {}).get("language", {})
@@ -2802,8 +2944,9 @@ class JarvisLive:
 
         convo = "\n".join(log[-40:])   # cap at last 40 turns to stay within token budget
         prompt = (
-            f"Summarize this conversation in 1-2 sentences in {lang}. "
-            "Focus on what the user accomplished or discussed. "
+            f"Summarize this conversation in 2-3 sentences in {lang}. "
+            "Include what the user asked/accomplished, any important facts or "
+            "preferences they shared, and any unfinished task. "
             "Output ONLY the summary text, nothing else:\n\n" + convo
         )
         try:
@@ -2813,6 +2956,7 @@ class JarvisLive:
             )
             if summary:
                 save_session_summary(summary, lang)
+                self._session_log = []   # clear only after a successful save
         except Exception as e:
             print(f"[Memory] ⚠️ Session summary failed: {e}")
 

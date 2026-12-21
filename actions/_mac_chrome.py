@@ -296,9 +296,11 @@ def _http_fetch_text(url: str, limit: int = 4000, timeout: float = 10.0) -> str:
 
 
 _VISUAL_FX_JS = r"""
-window.__jarvisMark = function(el, label) {
+window.__jarvisMark = function(el, label, noScroll) {
   if (!el) return null;
-  try { el.scrollIntoView({block:'center', inline:'center', behavior:'instant'}); } catch(e) {}
+  if (!noScroll) {
+    try { el.scrollIntoView({block:'center', inline:'center', behavior:'instant'}); } catch(e) {}
+  }
   var r = el.getBoundingClientRect();
   var cx = Math.round(r.left + r.width / 2);
   var cy = Math.round(r.top + r.height / 2);
@@ -2311,17 +2313,67 @@ def seek_video(
     js = (
         "(() => {"
         f"const cfg = {cfg_json};"
+        "const vw = window.innerWidth || 1440;"
+        "const vh = window.innerHeight || 900;"
         "const vids = Array.from(document.querySelectorAll('video'));"
-        "const v = document.querySelector('video.html5-main-video') "
-        "  || vids.find(x => isFinite(x.duration) && x.duration > 0) "
-        "  || vids[0];"
+        "function visArea(el) {"
+        "  try {"
+        "    const r = el.getBoundingClientRect();"
+        "    const w = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0));"
+        "    const h = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));"
+        "    return w * h;"
+        "  } catch (_) { return 0; }"
+        "}"
+        "const mainYt = document.querySelector('video.html5-main-video');"
+        "let v = (mainYt && visArea(mainYt) > 4000) ? mainYt : null;"
+        "if (!v && vids.length) {"
+        "  const ranked = vids.map(x => ({"
+        "    el: x,"
+        "    area: visArea(x),"
+        "    playing: (!x.paused && !x.ended && x.readyState >= 2) ? 1 : 0,"
+        "    hasDur: (isFinite(x.duration) && x.duration > 0) ? 1 : 0"
+        "  })).sort((a, b) => (b.area > 4000) - (a.area > 4000) || b.playing - a.playing || b.area - a.area || b.hasDur - a.hasDur);"
+        "  v = ranked[0].el;"
+        "}"
         "if (!v) return 'NO_VIDEO';"
         "const dur = isFinite(v.duration) ? v.duration : 0;"
-        "if (cfg.act === 'pause') { v.pause(); }"
+        "if (cfg.act === 'pause') {"
+        "  v.pause();"
+        "  for (const ov of vids) { try { if (!ov.paused && visArea(ov) > 4000) ov.pause(); } catch(_){} }"
+        "}"
         "else if (cfg.act === 'resume' || cfg.act === 'play') { v.play().catch(()=>{}); }"
         "else if (cfg.act === 'toggle') { v.paused ? v.play().catch(()=>{}) : v.pause(); }"
         "else if (cfg.act === 'mute') { v.muted = true; }"
-        "else if (cfg.act === 'unmute') { v.muted = false; }"
+        "else if (cfg.act === 'unmute') {"
+        "  v.muted = false;"
+        "  if (typeof v.volume === 'number' && v.volume < 0.2) { try { v.volume = 0.85; } catch(_){} }"
+        "  const unmuteSels = ["
+        "    'button.ytp-mute-button[aria-label*=\"Unmute\" i]',"
+        "    '[aria-label*=\"Unmute\" i]',"
+        "    '[aria-label*=\"Audio is muted\" i]',"
+        "    '[aria-label*=\"Sound is off\" i]',"
+        "    '[aria-label*=\"Turn on sound\" i]',"
+        "    '[aria-label*=\"Click to unmute\" i]',"
+        "    '[aria-label*=\"সাউন্ড চালু\" i]'"
+        "  ].join(',');"
+        "  const vr = v.getBoundingClientRect();"
+        "  for (const b of document.querySelectorAll(unmuteSels)) {"
+        "    try {"
+        "      const br = b.getBoundingClientRect();"
+        "      if (br.width < 10 || br.height < 10 || br.bottom <= 0 || br.top >= vh) continue;"
+        "      const near = (br.right >= vr.left - 80 && br.left <= vr.right + 80 && br.bottom >= vr.top - 80 && br.top <= vr.bottom + 80);"
+        "      if (near || v.muted) {"
+        "        b.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true,cancelable:true,composed:true}));"
+        "        b.dispatchEvent(new MouseEvent('mousedown', {bubbles:true,cancelable:true,composed:true}));"
+        "        b.dispatchEvent(new PointerEvent('pointerup', {bubbles:true,cancelable:true,composed:true}));"
+        "        b.dispatchEvent(new MouseEvent('mouseup', {bubbles:true,cancelable:true,composed:true}));"
+        "        b.click();"
+        "        v.muted = false;"
+        "        break;"
+        "      }"
+        "    } catch(_) {}"
+        "  }"
+        "}"
         "else if (cfg.act === 'fullscreen') {"
         "  const btn = document.querySelector('.ytp-fullscreen-button');"
         "  if (btn) btn.click(); else if (v.requestFullscreen) v.requestFullscreen().catch(()=>{});"
@@ -2442,6 +2494,35 @@ _UNIVERSAL_AD_HELPER_JS = r"""
   if (BLOCKED_HOSTS.some(h => host === h || host.endsWith('.' + h))) {
     return { blocked: true };
   }
+  const FEED_HOSTS = [
+    'youtube.com', 'youtu.be', 'facebook.com', 'fb.com', 'instagram.com',
+    'x.com', 'twitter.com', 'tiktok.com', 'linkedin.com', 'threads.net',
+    'threads.com', 'reddit.com', 'snapchat.com', 'pinterest.com'
+  ];
+  const isFeedHost = FEED_HOSTS.some(h => host === h || host.endsWith('.' + h));
+  const FEED_CARD_SELS = [
+    'article', '[role="article"]',
+    'div[data-pagelet^="FeedUnit"]', 'div[data-pagelet*="FeedUnit" i]',
+    '[data-testid="cellInnerDiv"]', '[data-testid="tweet"]',
+    '[data-testid="post-container"]',
+    'ytd-rich-item-renderer', 'ytd-video-renderer',
+    'ytd-compact-video-renderer', 'ytd-grid-video-renderer',
+    'ytd-reel-item-renderer', 'ytd-reel-video-renderer',
+    'ytd-rich-section-renderer',
+    'div[data-e2e="recommend-list-item-container"]',
+    'li.feed-shared-update-v2', 'div.feed-shared-update-v2',
+    'shreddit-post', 'shreddit-ad-post', '[data-testid="ad-post"]',
+    '[data-testid="pin"]', '[data-testid="news-feed-item"]'
+  ].join(',');
+  const EXPLICIT_FEED_AD_SELS = [
+    'ytd-ad-slot-renderer', 'ytd-display-ad-renderer',
+    'ytd-in-feed-ad-layout-renderer', 'ytd-promoted-video-renderer',
+    'ytd-promoted-sparkles-web-renderer', 'ytd-search-pyv-renderer',
+    'ytd-companion-slot-renderer', 'ytd-action-companion-ad-renderer',
+    'shreddit-ad-post', '[data-testid="ad-post"]',
+    '[data-ad-preview]', '[data-ad-comet-preview]'
+  ].join(',');
+  const PLAYER_SCOPE_SEL = '.html5-video-player, #movie_player, ytd-player, .ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ima-ad-container, .jwplayer, .video-js';
 
   const KNOWN_SKIP_SELS = [
     'button.ytp-skip-ad-button', '.ytp-skip-ad-button',
@@ -2465,8 +2546,15 @@ _UNIVERSAL_AD_HELPER_JS = r"""
 
   const EXPLICIT_SKIP_RE = /^(?:skip\s+ads?|skip\s+this\s+ad|skip\s+video\s+ad|skip\s+promo(?:tion(?:al)?)?(?:\s+ad)?|skip\s+commercial|skip\s+advertisement|close\s+ad|close\s+advertisement|dismiss\s+ad|বিজ্ঞাপন\s+স্কিপ(?:\s+করুন)?|বিজ্ঞাপন\s+এড়িয়ে\s+যান|বিজ্ঞাপন\s+বন্ধ\s+করুন|অ্যাড\s+স্কিপ(?:\s+করুন)?)(?:\s*[›»>→✕×])?$/i;
   const BARE_SKIP_RE = /^(?:skip|এড়িয়ে\s+যান|স্কিপ)(?:\s*[›»>→])?$/i;
+  const COUNTDOWN_SKIP_RE = /^(?:\d+\s*s?$|skip(?:\s+(?:this\s+)?(?:video\s+)?ads?)?\s+in\s+\d+|you\s+can\s+skip(?:\s+to\s+video)?\s+in\s+\d+|video\s+will\s+play\s+after\s+ad|বিজ্ঞাপন\s+স্কিপ.*\d+|এড়িয়ে\s+যান.*\d+)/i;
   const FORBIDDEN_SKIP_RE = /skip\s+(?:navigation|to\s+main|to\s+content|intro|recap|for\s+now|trial|step|verification|login|sign)/i;
-  const AD_BADGE_RE = /^(?:ad|sponsored|advertisement|promoted|বিজ্ঞাপন)(?:\s*(?:·|•|:|\d+\s*of\s*\d+|\(\d+:\d+\)))?$/i;
+  const AD_BADGE_RE = /^(?:ad|ads|sponsored|advertisement|promoted|publicidad|anzeige|gesponsert|sponsorisé|patrocinado|promowane|বিজ্ঞাপন|স্পনসরড|প্রযোজিত)(?:\s*(?:(?:·|•|:)\s*.{1,36}|\d+\s*of\s*\d+))?(?:\s*\(\d+:\d+\))?$/i;
+  const guardState = window.__jarvisAdGuardState || (window.__jarvisAdGuardState = {});
+  if (typeof guardState.jsClicks !== 'number') guardState.jsClicks = 0;
+  if (typeof guardState.lastClickTs !== 'number') guardState.lastClickTs = 0;
+  if (typeof guardState.lastFeedScrollTs !== 'number') guardState.lastFeedScrollTs = 0;
+  if (typeof guardState.lastExternalScrollTs !== 'number') guardState.lastExternalScrollTs = 0;
+  if (typeof guardState.feedScrollCount !== 'number') guardState.feedScrollCount = 0;
 
   function isVis(el) {
     if (!el || el.disabled) return false;
@@ -2477,9 +2565,58 @@ _UNIVERSAL_AD_HELPER_JS = r"""
            r.left < (window.innerWidth || 1920) && r.top < (window.innerHeight || 1080);
   }
 
+  function isSkipClickable(el) {
+    if (!isVis(el)) return false;
+    if (el.getAttribute && (el.getAttribute('aria-disabled') === 'true' || el.getAttribute('disabled') !== null)) {
+      return false;
+    }
+    try {
+      const ownSt = window.getComputedStyle(el);
+      if (ownSt.pointerEvents === 'none') return false;
+      let cur = el.parentElement;
+      let hops = 0;
+      while (cur && cur !== document.documentElement && hops < 12) {
+        const pst = window.getComputedStyle(cur);
+        if (pst.display === 'none' || pst.visibility === 'hidden' || parseFloat(pst.opacity || '1') <= 0.05) {
+          return false;
+        }
+        cur = cur.parentElement;
+        hops++;
+      }
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const topEl = document.elementFromPoint(cx, cy);
+      if (topEl && topEl !== el && !el.contains(topEl) && !topEl.contains(el)) {
+        const alt1 = document.elementFromPoint(r.left + r.width * 0.25, cy);
+        const alt2 = document.elementFromPoint(r.left + r.width * 0.75, cy);
+        const ok1 = alt1 && (alt1 === el || el.contains(alt1) || alt1.contains(el));
+        const ok2 = alt2 && (alt2 === el || el.contains(alt2) || alt2.contains(el));
+        if (!ok1 && !ok2) return false;
+      }
+    } catch (_) {}
+    return true;
+  }
+
   function fireJsClick(el) {
     try {
-      const opts = { bubbles: true, cancelable: true, view: window };
+      const r = el.getBoundingClientRect();
+      const cx = Math.round(r.left + r.width / 2);
+      const cy = Math.round(r.top + r.height / 2);
+      const opts = {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        view: window,
+        clientX: cx,
+        clientY: cy,
+        screenX: Math.round((window.screenX || 0) + cx),
+        screenY: Math.round((window.screenY || 0) + cy),
+        button: 0,
+        buttons: 1
+      };
+      el.dispatchEvent(new PointerEvent('pointerover', opts));
+      el.dispatchEvent(new MouseEvent('mouseover', opts));
       el.dispatchEvent(new PointerEvent('pointerdown', opts));
       el.dispatchEvent(new MouseEvent('mousedown', opts));
       el.dispatchEvent(new PointerEvent('pointerup', opts));
@@ -2518,22 +2655,26 @@ _UNIVERSAL_AD_HELPER_JS = r"""
     for (const sel of KNOWN_SKIP_SELS) {
       let cands = [];
       try { cands = Array.from(document.querySelectorAll(sel)); } catch (_) {}
-      for (const el of cands) {
-        if (!isVis(el)) continue;
-        const lbl = ((el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || 'Skip Ad') + '').trim();
-        if (FORBIDDEN_SKIP_RE.test(lbl)) continue;
+      for (const rawEl of cands) {
+        const el = (rawEl.tagName !== 'BUTTON' && rawEl.querySelector)
+          ? (rawEl.querySelector('button, [role="button"]') || rawEl)
+          : rawEl;
+        if (!isSkipClickable(el)) continue;
+        const lbl = ((el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || 'Skip Ad') + '').trim().replace(/\s+/g, ' ');
+        if (FORBIDDEN_SKIP_RE.test(lbl) || COUNTDOWN_SKIP_RE.test(lbl)) continue;
         return el;
       }
     }
     const vids = Array.from(document.querySelectorAll('video')).map(v => v.getBoundingClientRect()).filter(r => r.width >= 160 && r.height >= 100);
     const clickables = document.querySelectorAll('button, [role="button"], a, [tabindex="0"], input[type="button"]');
     for (const el of clickables) {
-      if (!isVis(el)) continue;
+      if (!isSkipClickable(el)) continue;
       const r = el.getBoundingClientRect();
       if (r.width > 340 || r.height > 95) continue;
       const txt = ((el.innerText || el.textContent || '') + '').trim().replace(/\s+/g, ' ');
       const aria = ((el.getAttribute('aria-label') || el.getAttribute('title') || '') + '').trim();
       if (FORBIDDEN_SKIP_RE.test(txt) || FORBIDDEN_SKIP_RE.test(aria)) continue;
+      if (COUNTDOWN_SKIP_RE.test(txt) || COUNTDOWN_SKIP_RE.test(aria)) continue;
       if (EXPLICIT_SKIP_RE.test(txt) || EXPLICIT_SKIP_RE.test(aria)) return el;
       if (adActive && (BARE_SKIP_RE.test(txt) || BARE_SKIP_RE.test(aria))) {
         const cx = r.left + r.width / 2;
@@ -2546,19 +2687,274 @@ _UNIVERSAL_AD_HELPER_JS = r"""
     return null;
   }
 
+  function isRendered(el) {
+    if (!el) return false;
+    try {
+      const st = window.getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') === 0) return false;
+      const r = el.getBoundingClientRect();
+      return r.width >= 4 && r.height >= 4;
+    } catch (_) { return false; }
+  }
+
+  function isPlayerContext(el) {
+    if (!el || !el.closest) return false;
+    try { return !!el.closest(PLAYER_SCOPE_SEL); } catch (_) { return false; }
+  }
+
+  function isInViewportUnclipped(el) {
+    if (!isVis(el)) return false;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || 1440;
+    const vh = window.innerHeight || 900;
+    if (r.right <= 0 || r.left >= vw || r.bottom <= 0 || r.top >= vh) return false;
+    try {
+      let p = el.parentElement;
+      let hops = 0;
+      while (p && p !== document.body && p !== document.documentElement && hops < 16) {
+        const pst = window.getComputedStyle(p);
+        const ox = ((pst.overflowX || pst.overflow || '') + '').toLowerCase();
+        const oy = ((pst.overflowY || pst.overflow || '') + '').toLowerCase();
+        const clipsX = ox === 'hidden' || ox === 'clip' || ox === 'auto' || ox === 'scroll';
+        const clipsY = oy === 'hidden' || oy === 'clip' || oy === 'auto' || oy === 'scroll';
+        if (clipsX || clipsY) {
+          const pr = p.getBoundingClientRect();
+          const visW = Math.min(r.right, pr.right) - Math.max(r.left, pr.left);
+          const visH = Math.min(r.bottom, pr.bottom) - Math.max(r.top, pr.top);
+          if (clipsX && visW < 24) return false;
+          if (clipsY && visH < 24) return false;
+        }
+        p = p.parentElement;
+        hops++;
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  function findBadgeLabel(card) {
+    if (!card) return '';
+    try {
+      if (card.matches && card.matches('[data-ad-preview], [data-ad-comet-preview]')) return 'Ad';
+      if (card.querySelector && card.querySelector('[data-ad-preview], [data-ad-comet-preview]')) return 'Ad';
+      const ariaNodes = card.querySelectorAll('[aria-label]');
+      let ariaChecked = 0;
+      for (const n of ariaNodes) {
+        if (++ariaChecked > 60) break;
+        const al = ((n.getAttribute('aria-label') || '') + '').trim();
+        if (!al || al.length > 28) continue;
+        if (!/^(?:sponsored|promoted|advertisement|ad|ads)$/i.test(al)) continue;
+        if (!isRendered(n) || isPlayerContext(n)) continue;
+        const ar = n.getBoundingClientRect();
+        if (ar.width > 260 || ar.height > 48) continue;
+        return al;
+      }
+      const nodes = card.querySelectorAll('span, a, abbr, div, p, strong, b, small');
+      let checked = 0;
+      for (const n of nodes) {
+        if (++checked > 120) break;
+        if (n.children && n.children.length > 2) continue;
+        const raw = ((n.innerText || n.textContent || '') + '').trim();
+        if (!raw || raw.length < 2 || raw.length > 36) continue;
+        if (raw.indexOf('\n') >= 0 || raw.indexOf('\r') >= 0) continue;
+        const t = raw.replace(/\s+/g, ' ');
+        if (!AD_BADGE_RE.test(t)) continue;
+        if (!isRendered(n) || isPlayerContext(n)) continue;
+        const nr = n.getBoundingClientRect();
+        if (nr.width > 300 || nr.height > 48) continue;
+        return t;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  function resolveFeedCard(el) {
+    if (!el) return null;
+    try {
+      const c = el.closest && el.closest(FEED_CARD_SELS);
+      if (c && !isPlayerContext(c)) {
+        const cr = c.getBoundingClientRect();
+        const vh = window.innerHeight || 900;
+        if (cr.width >= 140 && cr.height >= 40 && cr.height <= vh * 1.2 && isInViewportUnclipped(c)) return c;
+      }
+    } catch (_) {}
+    return el;
+  }
+
+  function findFeedAdCard() {
+    if (!isFeedHost) return null;
+    const vh = window.innerHeight || 900;
+    const vw = window.innerWidth || 1440;
+    try {
+      const explicit = document.querySelectorAll(EXPLICIT_FEED_AD_SELS);
+      let count = 0;
+      for (const rawEl of explicit) {
+        if (++count > 50) break;
+        if (isPlayerContext(rawEl)) continue;
+        const card = resolveFeedCard(rawEl) || rawEl;
+        if (isPlayerContext(card) || !isInViewportUnclipped(card)) continue;
+        const r = card.getBoundingClientRect();
+        if (r.width < 120 || r.height < 36 || r.height > vh * 1.25) continue;
+        if (r.right <= 0 || r.left >= vw) continue;
+        return card;
+      }
+    } catch (_) {}
+    let cards = [];
+    try { cards = Array.from(document.querySelectorAll(FEED_CARD_SELS)); } catch (_) {}
+    let scanned = 0;
+    for (const card of cards) {
+      if (++scanned > 150) break;
+      if (isPlayerContext(card)) continue;
+      try {
+        if (card.matches && card.matches('.html5-video-player, #movie_player, ytd-player')) continue;
+        if (card.querySelector && card.querySelector('.html5-video-player, #movie_player')) continue;
+      } catch (_) {}
+      if (!isInViewportUnclipped(card)) continue;
+      const r = card.getBoundingClientRect();
+      if (r.width < 140 || r.height < 48 || r.height > vh * 1.15) continue;
+      if (!findBadgeLabel(card)) continue;
+      return card;
+    }
+    return null;
+  }
+
+  function detectFeedAd() {
+    if (!isFeedHost) return null;
+    const card = findFeedAdCard();
+    if (!card) return null;
+    let label = findBadgeLabel(card);
+    if (!label) {
+      try {
+        const cattr = ((card.getAttribute('data-ad-label') || '') + '').trim();
+        if (cattr) label = cattr;
+      } catch (_) {}
+    }
+    return { card: card, label: label || 'Feed ad' };
+  }
+
+  function scrollPastFeedAd(card) {
+    const st = window.__jarvisAdGuardState || (window.__jarvisAdGuardState = {});
+    const now = Date.now();
+    if (!card) return { scrolled: false, reason: 'none' };
+    let lastCardTs = 0;
+    try { lastCardTs = parseInt(card.getAttribute('data-jarvis-ad-ts') || '0', 10) || 0; } catch (_) {}
+    if (lastCardTs && (now - lastCardTs) < 1800) return { scrolled: false, reason: 'card_cooldown' };
+    if ((now - (st.lastFeedScrollTs || 0)) < 900) return { scrolled: false, reason: 'throttle' };
+    if ((now - (st.lastExternalScrollTs || 0)) < 350) return { scrolled: false, reason: 'user_scroll' };
+    const rect = card.getBoundingClientRect();
+    const vh = window.innerHeight || 900;
+    if (rect.bottom <= 0 || rect.top >= vh) return { scrolled: false, reason: 'offscreen' };
+    let anc = card.parentElement;
+    let hops = 0;
+    let scrollAnc = null;
+    while (anc && anc !== document.body && anc !== document.documentElement && hops < 14) {
+      try {
+        const cst = window.getComputedStyle(anc);
+        const oy = ((cst.overflowY || cst.overflow || '') + '').toLowerCase();
+        if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') &&
+            anc.scrollHeight > anc.clientHeight + 24 && anc.clientHeight > 80) {
+          scrollAnc = anc;
+          break;
+        }
+      } catch (_) {}
+      anc = anc.parentElement;
+      hops++;
+    }
+    let clipTop = 0;
+    if (scrollAnc) {
+      try { clipTop = Math.max(0, scrollAnc.getBoundingClientRect().top); } catch (_) {}
+    }
+    const delta = Math.round(Math.min(Math.max(rect.bottom - clipTop + 16, 120), Math.max(240, vh * 1.6)));
+    const doScroll = (target, amt) => {
+      try {
+        const docEl = document.scrollingElement || document.documentElement;
+        const getY = (t) => (t === window)
+          ? (window.scrollY || (docEl ? docEl.scrollTop : 0) || 0)
+          : t.scrollTop;
+        const before = getY(target);
+        if (target === window) {
+          try {
+            window.scrollBy({ top: amt, left: 0, behavior: 'instant' });
+          } catch (_) {
+            window.scrollBy(0, amt);
+          }
+          if (Math.abs(getY(window) - before) <= 4 && docEl) {
+            try { docEl.scrollTo({ top: before + amt, behavior: 'instant' }); } catch (_) { docEl.scrollTop = before + amt; }
+          }
+        } else {
+          try {
+            target.scrollTo({ top: before + amt, behavior: 'instant' });
+          } catch (_) {
+            target.scrollTop = before + amt;
+          }
+        }
+        return Math.abs(getY(target) - before) > 4;
+      } catch (_) { return false; }
+    };
+    let moved = false;
+    let how = '';
+    const beforeTop = rect.top;
+    try {
+      if (scrollAnc && doScroll(scrollAnc, delta)) { moved = true; how = 'ancestor'; }
+      if (!moved && doScroll(window, delta)) { moved = true; how = 'window'; }
+      if (!moved && Math.abs(card.getBoundingClientRect().top - beforeTop) > 4) {
+        moved = true;
+        how = 'native';
+      }
+      if (!moved) {
+        try {
+          const next = card.nextElementSibling;
+          if (next && next.scrollIntoView) {
+            next.scrollIntoView({ block: 'start', behavior: 'auto' });
+            if (Math.abs(card.getBoundingClientRect().top - beforeTop) > 4) {
+              moved = true;
+              how = 'into_view';
+            }
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    try { card.setAttribute('data-jarvis-ad-ts', String(now)); } catch (_) {}
+    st.lastFeedScrollTs = now;
+    if (moved) {
+      st.ownScrollUntil = now + 750;
+      st.feedScrollCount = (st.feedScrollCount || 0) + 1;
+    }
+    const label = findBadgeLabel(card) || 'Feed ad';
+    return { scrolled: moved, delta: delta, how: how, label: label, reason: moved ? 'ok' : 'no_scroll' };
+  }
+
+  if (!window.__jarvisAdScrollHooked) {
+    window.__jarvisAdScrollHooked = true;
+    window.addEventListener('scroll', () => {
+      try {
+        const s = window.__jarvisAdGuardState;
+        if (!s) return;
+        const t = Date.now();
+        if (s.ownScrollUntil && t < s.ownScrollUntil) return;
+        s.lastExternalScrollTs = t;
+      } catch (_) {}
+    }, true);
+  }
+
   // Install persistent lightweight in-page watcher so ads that accept JS clicks
-  // are dismissed in <650ms automatically (even in background tabs!).
+  // are dismissed in <650ms automatically (even in background tabs!). Sponsored
+  // feed cards are scrolled past only in the focused, visible tab.
   if (!window.__jarvisAdGuardInstalled) {
     window.__jarvisAdGuardInstalled = true;
-    window.__jarvisAdGuardState = { jsClicks: 0, lastClickTs: 0 };
     const tick = () => {
       try {
+        const gs = window.__jarvisAdGuardState || {};
         const adNow = detectAdContext();
         const b = findSkipButton(adNow);
-        if (b && (Date.now() - (window.__jarvisAdGuardState.lastClickTs || 0)) > 750) {
-          window.__jarvisAdGuardState.lastClickTs = Date.now();
-          window.__jarvisAdGuardState.jsClicks = (window.__jarvisAdGuardState.jsClicks || 0) + 1;
+        if (b && (Date.now() - (gs.lastClickTs || 0)) > 750) {
+          gs.lastClickTs = Date.now();
+          gs.jsClicks = (gs.jsClicks || 0) + 1;
           fireJsClick(b);
+          return;
+        }
+        if (!adNow && document.visibilityState === 'visible' && document.hasFocus()) {
+          const feed = detectFeedAd();
+          if (feed && feed.card) scrollPastFeedAd(feed.card);
         }
       } catch (_) {}
     };
@@ -2567,7 +2963,7 @@ _UNIVERSAL_AD_HELPER_JS = r"""
 
   const adShowing = detectAdContext();
   const btn = findSkipButton(adShowing);
-  return { adShowing, btn, fireJsClick };
+  return { adShowing, btn, fireJsClick, detectFeedAd, scrollPastFeedAd };
 })
 """.strip()
 
@@ -2578,10 +2974,11 @@ def _build_ad_probe_js(try_js_click: bool = False) -> str:
         "(() => {",
         f"  const helper = ({_UNIVERSAL_AD_HELPER_JS})();",
         "  if (helper.blocked) return JSON.stringify({status: 'NO_AD', ad: false, blocked: true});",
-        "  const { adShowing, btn, fireJsClick } = helper;",
+        "  const { adShowing, btn, fireJsClick, detectFeedAd, scrollPastFeedAd } = helper;",
         "  if (btn) {",
         f"    if ({click_flag}) {{ fireJsClick(btn); }}",
-        "    try { if (window.__jarvisMark) window.__jarvisMark(btn, 'JARVIS AUTO-SKIP'); } catch (_) {}",
+        "    try { window.__jarvisSkipTarget = btn; } catch (_) {}",
+        "    try { if (window.__jarvisMark) window.__jarvisMark(btn, 'JARVIS AUTO-SKIP', true); } catch (_) {}",
         "    const r = btn.getBoundingClientRect();",
         "    const lbl = ((btn.innerText || btn.getAttribute('aria-label') || btn.getAttribute('title') || 'Skip Ad') + '').trim().replace(/\\s+/g, ' ').slice(0, 40);",
         "    return JSON.stringify({",
@@ -2592,15 +2989,42 @@ def _build_ad_probe_js(try_js_click: bool = False) -> str:
         "      y: Math.round(r.top + r.height / 2),",
         "      sx: Math.round(window.screenX || 0),",
         "      sy: Math.round(window.screenY || 0),",
+        "      ow: Math.round(window.outerWidth || window.innerWidth || 1440),",
         "      oh: Math.round(window.outerHeight || window.innerHeight || 900),",
         "      ih: Math.round(window.innerHeight || 900),",
         "      vw: Math.round(window.innerWidth || 1440),",
-        "      vh: Math.round(window.innerHeight || 900)",
+        "      vh: Math.round(window.innerHeight || 900),",
+        "      dpr: Number(window.devicePixelRatio || 1)",
         "    });",
         "  }",
         "  if (adShowing) {",
         "    const prev = document.querySelector('.ytp-preview-ad__text, .ytp-ad-preview-text, .ytp-ad-duration-remaining, [class*=\"ad-countdown\" i]');",
         "    return JSON.stringify({status: 'COUNTDOWN', ad: true, info: prev ? (prev.innerText || '').trim().slice(0, 50) : ''});",
+        "  }",
+        "  const feed = detectFeedAd();",
+        "  if (feed && feed.card) {",
+        "    let res = { scrolled: false, label: feed.label || 'Feed ad', reason: 'dry_probe' };",
+        f"    if ({click_flag}) {{",
+        "      res = scrollPastFeedAd(feed.card) || res;",
+        "    }",
+        "    const r = feed.card.getBoundingClientRect();",
+        "    const lbl = (((res && res.label) || feed.label || 'Feed ad') + '').trim().replace(/\\s+/g, ' ').slice(0, 40);",
+        "    return JSON.stringify({",
+        "      status: 'FEED_AD',",
+        "      ad: true,",
+        "      feed: true,",
+        "      label: lbl || 'Feed ad',",
+        "      scrolled: !!(res && res.scrolled),",
+        "      scroll_reason: (res && res.reason) || '',",
+        "      x: Math.round(r.left + r.width / 2),",
+        "      y: Math.round(r.top + r.height / 2),",
+        "      sx: Math.round(window.screenX || 0),",
+        "      sy: Math.round(window.screenY || 0),",
+        "      oh: Math.round(window.outerHeight || window.innerHeight || 900),",
+        "      ih: Math.round(window.innerHeight || 900),",
+        "      vw: Math.round(window.innerWidth || 1440),",
+        "      vh: Math.round(window.innerHeight || 900)",
+        "    });",
         "  }",
         "  const hasVideo = document.querySelectorAll('video').length > 0;",
         "  return JSON.stringify({status: 'NO_AD', ad: false, hasVideo: hasVideo});",
@@ -2613,11 +3037,208 @@ def _probe_confirms_no_ad(info: dict) -> bool:
     return isinstance(info, dict) and info.get("status") == "NO_AD"
 
 
+def _viewport_to_screen(info: dict) -> tuple[int, int, float]:
+    """Convert viewport CSS coords (x, y) into macOS screen points (px, py),
+    accounting for Chrome page zoom (outerWidth / innerWidth) and toolbar height."""
+    sx = float(info.get("sx", 0) or 0)
+    sy = float(info.get("sy", 0) or 0)
+    oh = float(info.get("oh", 0) or 0)
+    ih = float(info.get("ih", 0) or 0)
+    ow = float(info.get("ow", 0) or 0)
+    vw = float(info.get("vw", 0) or 0)
+    x = float(info.get("x", 0) or 0)
+    y = float(info.get("y", 0) or 0)
+
+    zoom = 1.0
+    if ow > 100 and vw > 100:
+        cand = ow / vw
+        # Use width-based zoom when it stays in realistic browser zoom range and
+        # leaves a plausible Chrome top toolbar height (0..220pt, not a wide side panel).
+        if 0.45 <= cand <= 3.0 and -12 <= (oh - ih * cand) <= 220:
+            zoom = cand
+
+    chrome_h = max(0.0, oh - ih * zoom)
+    px = int(round(sx + x * zoom))
+    py = int(round(sy + chrome_h + y * zoom))
+    return px, py, zoom
+
+
+_MOUSE_CALIB_ARM_JS = r"""
+(() => {
+  try {
+    window.__jarvisLastMouse = null;
+    if (!window.__jarvisMouseCalibInstalled) {
+      window.__jarvisMouseCalibInstalled = true;
+      const rec = (e) => {
+        try {
+          window.__jarvisLastMouse = {
+            x: Math.round(e.clientX),
+            y: Math.round(e.clientY),
+            ts: Date.now()
+          };
+        } catch (_) {}
+      };
+      window.addEventListener('pointermove', rec, true);
+      window.addEventListener('mousemove', rec, true);
+    }
+    return 'OK';
+  } catch (_) { return 'ERR'; }
+})()
+""".strip()
+
+_MOUSE_CALIB_READ_JS = r"""
+(() => {
+  try {
+    const m = window.__jarvisLastMouse;
+    const btn = window.__jarvisSkipTarget;
+    let tx = null, ty = null;
+    if (btn && btn.isConnected) {
+      const r = btn.getBoundingClientRect();
+      if (r.width >= 10 && r.height >= 10) {
+        tx = Math.round(r.left + r.width / 2);
+        ty = Math.round(r.top + r.height / 2);
+      }
+    }
+    return JSON.stringify({
+      mx: m ? m.x : null,
+      my: m ? m.y : null,
+      age: m ? (Date.now() - (m.ts || 0)) : 99999,
+      tx: tx,
+      ty: ty
+    });
+  } catch (_) { return '{}'; }
+})()
+""".strip()
+
+_FOCUS_SKIP_TARGET_JS = r"""
+(() => {
+  try {
+    const btn = window.__jarvisSkipTarget;
+    if (!btn || !btn.isConnected || btn.disabled) return 'NO_TARGET';
+    btn.focus({ preventScroll: true });
+    return (document.activeElement === btn) ? 'FOCUSED' : 'NOT_FOCUSED';
+  } catch (_) { return 'ERR'; }
+})()
+""".strip()
+
+
+def _send_trusted_return_key() -> bool:
+    """Send a real OS Return keypress (keycode 36 on macOS) to activate a focused button."""
+    try:
+        import Quartz
+        down = Quartz.CGEventCreateKeyboardEvent(None, 36, True)
+        up = Quartz.CGEventCreateKeyboardEvent(None, 36, False)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, down)
+        time.sleep(0.03)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
+        return True
+    except Exception:
+        pass
+    try:
+        _run_osascript('tell application "System Events" to key code 36', timeout=2.0)
+        return True
+    except Exception:
+        return False
+
+
+def _click_skip_button_reliable(
+    browser: str,
+    info: dict,
+    probe_fn,
+    js_click_fn,
+    *,
+    focus_browser: bool = True,
+    use_active_tab_only: bool = False,
+) -> tuple[bool, str, tuple[int, int]]:
+    """Reliably dismiss a READY Skip Ad button with:
+    1. Zoom-aware screen coordinates + live DOM mousemove calibration,
+    2. Trusted macOS Quartz mouse click (hover + clickState + 45ms hold),
+    3. Focused trusted OS Return key fallback (isTrusted: true on <button>),
+    4. Enhanced JS Pointer/Mouse click fallback.
+    """
+    px, py, zoom = _viewport_to_screen(info)
+    if px <= 2 or py <= 2:
+        return False, "invalid_coords", (px, py)
+
+    def _run_js(script: str) -> str:
+        if use_active_tab_only:
+            return execute_js(browser, script).strip()
+        return _execute_js_on_video_tab(browser, script).strip()
+
+    try:
+        if focus_browser:
+            _focus_browser(browser)
+            time.sleep(0.14)
+
+        # Arm DOM mouse tracker, glide to estimated (px, py), then verify where the
+        # cursor actually landed inside the page to correct any zoom/toolbar/monitor offset.
+        try:
+            _run_js(_MOUSE_CALIB_ARM_JS)
+        except Exception:
+            pass
+
+        from actions.computer_control import _quartz_move, _click as _cc_click
+        _quartz_move(px, py, duration=0.10)
+        time.sleep(0.05)
+
+        try:
+            raw_cal = _run_js(_MOUSE_CALIB_READ_JS)
+            cal = json.loads(raw_cal) if raw_cal and raw_cal.startswith("{") else {}
+            mx, my = cal.get("mx"), cal.get("my")
+            tx = cal.get("tx") if cal.get("tx") is not None else info.get("x")
+            ty = cal.get("ty") if cal.get("ty") is not None else info.get("y")
+            age = int(cal.get("age", 99999) or 99999)
+            if mx is not None and my is not None and tx is not None and ty is not None and age < 1500:
+                dx = float(tx) - float(mx)
+                dy = float(ty) - float(my)
+                if abs(dx) > 3 or abs(dy) > 3:
+                    adj_px = int(round(px + dx * zoom))
+                    adj_py = int(round(py + dy * zoom))
+                    if adj_px > 2 and adj_py > 2:
+                        px, py = adj_px, adj_py
+                        _quartz_move(px, py, duration=0.06)
+                        time.sleep(0.03)
+        except Exception:
+            pass
+
+        _cc_click(px, py, button="left", clicks=1)
+    except Exception as e:
+        print(f"[MacChrome] calibrated OS click on Skip Ad failed ({e}), trying fallbacks")
+
+    time.sleep(0.42)
+    after = probe_fn()
+    if _probe_confirms_no_ad(after):
+        return True, "os_click", (px, py)
+
+    # Fallback 1: Focus the <button> in DOM and press real OS Return (fires isTrusted click!)
+    try:
+        if _run_js(_FOCUS_SKIP_TARGET_JS) == "FOCUSED":
+            if _send_trusted_return_key():
+                time.sleep(0.42)
+                after_key = probe_fn()
+                if _probe_confirms_no_ad(after_key):
+                    return True, "keyboard_enter", (px, py)
+    except Exception:
+        pass
+
+    # Fallback 2: Enhanced JS Pointer/Mouse click
+    try:
+        js_click_fn()
+        time.sleep(0.42)
+        after_js = probe_fn()
+        if _probe_confirms_no_ad(after_js):
+            return True, "js_click", (px, py)
+    except Exception:
+        pass
+
+    return False, "still_playing", (px, py)
+
+
 def skip_ad(browser: str = "chrome", wait_seconds: float = 6.0) -> str:
-    """Universal Multi-Platform Ad Skipper: locates, clicks (via real trusted OS
-    mouse click + JS fallback), and VERIFIES that a promotional ad's Skip/Close
-    button actually dismissed the ad on YouTube, Facebook, Twitch, Dailymotion,
-    Vimeo, IMA SDK, JWPlayer, Video.js, or any web video player."""
+    """Universal Multi-Platform Ad Skipper: locates, clicks (via calibrated trusted OS
+    mouse click + focused Return key + JS fallback), and VERIFIES that a promotional
+    ad's Skip/Close button actually dismissed the ad on YouTube, Facebook, Twitch,
+    Dailymotion, Vimeo, IMA SDK, JWPlayer, Video.js, or any web video player."""
     import time as _t
 
     probe_js = _build_ad_probe_js(try_js_click=False)
@@ -2650,42 +3271,92 @@ def skip_ad(browser: str = "chrome", wait_seconds: float = 6.0) -> str:
         extra = f" ({info.get('info')})" if info.get("info") else ""
         return (f"An ad is playing{extra}, but the Skip button is not clickable yet "
                 f"(it may be unskippable or still counting down). Do NOT tell the user it was skipped.")
+    if st == "FEED_AD":
+        label = info.get("label", "Feed ad")
+        attempts = 0
+        while _t.monotonic() < deadline and attempts < 5:
+            attempts += 1
+            reason = ""
+            scrolled = False
+            try:
+                raw_js = _execute_js_on_video_tab(browser, js_click_script)
+                js_info = json.loads(raw_js) if raw_js and raw_js != "NO_VIDEO" else {}
+                if isinstance(js_info, dict):
+                    reason = str(js_info.get("scroll_reason", "") or "")
+                    scrolled = bool(js_info.get("scrolled"))
+            except Exception:
+                pass
+            _t.sleep(0.55 if scrolled else 0.35)
+            after = _probe()
+            if _probe_confirms_no_ad(after):
+                _LAST_SKIP_AD_TS = _t.monotonic()
+                return f"Verified: auto-scrolled past the sponsored feed ad ('{label}')."
+            if after.get("status") != "FEED_AD":
+                break
+            label = after.get("label", label)
+            if reason in ("card_cooldown", "throttle", "user_scroll"):
+                _t.sleep(0.4)
+        return (
+            f"FAILED to auto-scroll past the sponsored feed ad ('{label}'): it is still "
+            f"visible in the feed. Tell the user honestly that the feed ad could not be scrolled past."
+        )
     if st != "READY":
         return f"Could not inspect the ad state ({info.get('raw', st)}). Do NOT claim the ad was skipped."
 
-    chrome_h = max(0, int(info.get("oh", 0)) - int(info.get("ih", 0)))
-    px = int(info.get("sx", 0)) + int(info.get("x", 0))
-    py = int(info.get("sy", 0)) + chrome_h + int(info.get("y", 0))
-
+    # If the ad is on a non-active tab, switch to that video tab before OS clicking.
     try:
-        _focus_browser(browser)
-        _t.sleep(0.14)
-        from actions.computer_control import _click as _cc_click
-        _cc_click(px, py, button="left", clicks=1)
-    except Exception as e:
-        print(f"[MacChrome] real mouse click on Skip Ad failed ({e}), trying JS click")
+        active_raw = execute_js(browser, probe_js).strip()
+        active_info = json.loads(active_raw) if active_raw and active_raw.startswith("{") else {}
+    except Exception:
+        active_info = {}
+    if active_info.get("status") != "READY":
+        try:
+            for t in list_tabs(browser):
+                t_raw = _execute_js_on_tab(browser, t["window"], t["tab"], probe_js).strip()
+                t_info = json.loads(t_raw) if t_raw and t_raw.startswith("{") else {}
+                if t_info.get("status") == "READY":
+                    app = app_name(browser)
+                    if app:
+                        _run_osascript(
+                            f'tell application "{app}"\n'
+                            f'  set index of window {t["window"]} to 1\n'
+                            f'  set active tab index of window 1 to {t["tab"]}\n'
+                            f'end tell',
+                            timeout=3.0,
+                        )
+                        _t.sleep(0.18)
+                        info = t_info
+                    break
+        except Exception:
+            pass
 
-    _t.sleep(0.45)
-    after = _probe()
-    if _probe_confirms_no_ad(after):
+    ok, method, (px, py) = _click_skip_button_reliable(
+        browser,
+        info,
+        probe_fn=_probe,
+        js_click_fn=lambda: _execute_js_on_video_tab(browser, js_click_script),
+        focus_browser=True,
+        use_active_tab_only=False,
+    )
+    if ok:
         _LAST_SKIP_AD_TS = _t.monotonic()
-        return f"Verified: clicked '{info.get('label', 'Skip Ad')}' at ({px}, {py}) and the ad is gone."
+        return f"Verified: skipped '{info.get('label', 'Skip Ad')}' via {method} at ({px}, {py}) and the ad is gone."
 
+    acc_hint = ""
     try:
-        _execute_js_on_video_tab(browser, js_click_script)
-        _t.sleep(0.45)
-        after2 = _probe()
-        if _probe_confirms_no_ad(after2):
-            _LAST_SKIP_AD_TS = _t.monotonic()
-            return f"Verified: skipped the promotional ad ('{info.get('label', 'Skip Ad')}')."
+        from actions.computer_control import is_accessibility_trusted
+        if is_accessibility_trusted() is False:
+            acc_hint = (
+                " macOS Accessibility permission is currently OFF for this Python/Terminal "
+                "process — enable it in System Settings → Privacy & Security → Accessibility."
+            )
     except Exception:
         pass
 
     return (
         f"FAILED to dismiss the ad: found '{info.get('label', 'Skip Ad')}' at ({px}, {py}) "
-        f"and attempted to click it, but the ad is STILL playing. Tell the user honestly "
-        f"that the ad could not be skipped (check macOS Accessibility permission for real "
-        f"mouse clicks)."
+        f"and attempted OS click, keyboard activation, and JS click, but the ad is STILL playing."
+        f"{acc_hint} Tell the user honestly that the ad could not be skipped."
     )
 
 
@@ -2824,34 +3495,81 @@ def _auto_ad_skipper_worker() -> None:
             if not is_running(bkey):
                 continue
 
-            # Probe active tab (and install persistent 650ms in-page JS ad-skipper + attempt JS click!)
+            # Probe active tab of front window first; if it's chrome://newtab or has no ad,
+            # also check active video tabs in other open Chrome windows (e.g. second display / second profile!).
+            target_win = 1
+            target_tab_idx: int | None = None
+            info: dict = {}
             try:
                 cur_u = (active_url(bkey) or "").lower()
             except Exception:
                 cur_u = ""
-            if not cur_u or cur_u.startswith(("chrome://", "about:", "chrome-extension://")):
-                continue
-            if any(h in cur_u for h in _AD_DASHBOARD_HOSTS):
+            if cur_u and not cur_u.startswith(("chrome://", "about:", "chrome-extension://")) and not any(h in cur_u for h in _AD_DASHBOARD_HOSTS):
+                try:
+                    raw = execute_js(bkey, probe_and_js_click).strip()
+                    if raw:
+                        info = json.loads(raw)
+                except Exception:
+                    info = {}
+
+            if info.get("status") not in ("READY", "FEED_AD"):
+                # Scan other open windows' active video tabs (handles multi-profile / dual-monitor Chrome!)
+                try:
+                    for t in list_tabs(bkey):
+                        if not t.get("active") or int(t.get("window", 1)) == 1:
+                            continue
+                        tu = (t.get("url") or "").lower()
+                        if not tu or tu.startswith(("chrome://", "about:", "chrome-extension://")):
+                            continue
+                        if any(h in tu for h in _AD_DASHBOARD_HOSTS):
+                            continue
+                        if not any(v in tu for v in (
+                            "youtube.com", "youtu.be", "facebook.com", "instagram.com",
+                            "twitch.tv", "dailymotion.com", "vimeo.com", "tiktok.com",
+                        )):
+                            continue
+                        try:
+                            raw_w = _execute_js_on_tab(bkey, t["window"], t["tab"], probe_and_js_click).strip()
+                            cand = json.loads(raw_w) if raw_w else {}
+                        except Exception:
+                            cand = {}
+                        if cand.get("status") in ("READY", "FEED_AD"):
+                            info = cand
+                            target_win = int(t["window"])
+                            target_tab_idx = int(t["tab"])
+                            break
+                except Exception:
+                    pass
+
+            if not info:
                 continue
 
-            try:
-                raw = execute_js(bkey, probe_and_js_click).strip()
-            except Exception:
-                continue
-            if not raw:
-                continue
-            try:
-                info = json.loads(raw)
-            except Exception:
-                continue
+            def _exec_target_js(script: str) -> str:
+                if target_win == 1 or target_tab_idx is None:
+                    return execute_js(bkey, script).strip()
+                return _execute_js_on_tab(bkey, target_win, target_tab_idx, script).strip()
 
-            if info.get("status") != "READY":
+            status = info.get("status")
+            if status == "FEED_AD":
+                # probe_and_js_click already attempted to scroll past the sponsored
+                # feed card; verify that the card actually left the viewport.
+                time.sleep(0.55 if info.get("scrolled") else 0.35)
+                try:
+                    raw_check = _exec_target_js(verify_probe)
+                    after_feed = json.loads(raw_check) if raw_check else {}
+                except Exception:
+                    after_feed = {}
+                if _probe_confirms_no_ad(after_feed):
+                    _LAST_SKIP_AD_TS = time.monotonic()
+                    print(f"[AdGuard] ⏩ Auto-scrolled past sponsored feed ad ('{info.get('label', 'Feed ad')}')")
+                continue
+            if status != "READY":
                 continue
 
             # Give the synthetic JS click 0.28s to take effect first (zero cursor touch if it worked!)
             time.sleep(0.28)
             try:
-                raw_check = execute_js(bkey, verify_probe).strip()
+                raw_check = _exec_target_js(verify_probe)
                 after_js = json.loads(raw_check) if raw_check else {}
             except Exception:
                 after_js = {}
@@ -2862,14 +3580,8 @@ def _auto_ad_skipper_worker() -> None:
                 continue
             click_info = after_js
             if after_js.get("status") in ("ERR", None):
-                # JavaScript verification can fail while the original READY
-                # probe still contains a fresh button position. Try that
-                # trusted OS click, then verify again; never report success
-                # unless the ad probe explicitly returns NO_AD.
                 click_info = info
             elif after_js.get("status") != "READY":
-                # COUNTDOWN / NO_VIDEO do not prove the ad was skipped, and
-                # the original button may have disappeared in the meantime.
                 continue
 
             # Platform requires a real trusted OS mouse click (e.g. YouTube pre-roll/mid-roll)!
@@ -2878,7 +3590,17 @@ def _auto_ad_skipper_worker() -> None:
             if _user_mouse_is_moving():
                 continue
 
-            # Ensure the browser window is frontmost before issuing an OS screen click
+            # Ensure the target browser window is frontmost before issuing an OS screen click
+            if target_win != 1:
+                try:
+                    _run_osascript(
+                        f'tell application "{app}" to set index of window {target_win} to 1',
+                        timeout=3.0,
+                    )
+                    target_win = 1
+                    time.sleep(0.14)
+                except Exception:
+                    continue
             if not is_front:
                 if not boosted:
                     continue
@@ -2897,33 +3619,26 @@ def _auto_ad_skipper_worker() -> None:
             if bx < 8 or by < 8 or bx > vw - 4 or by > vh - 4:
                 continue
 
-            chrome_h = max(0, int(click_info.get("oh", 0)) - int(click_info.get("ih", 0)))
-            px = int(click_info.get("sx", 0)) + bx
-            py = int(click_info.get("sy", 0)) + chrome_h + by
-            if px <= 4 or py <= 4:
-                continue
-
-            rect_for_glide = {
-                "x": bx, "y": by,
-                "sx": int(click_info.get("sx", 0)),
-                "sy": int(click_info.get("sy", 0)),
-                "oh": int(click_info.get("oh", 0)),
-                "ih": int(click_info.get("ih", 0)),
-            }
-            try:
-                _glide_cursor_to_rect(bkey, rect_for_glide, duration=0.12)
-                from actions.computer_control import _click as _cc_click
-                _cc_click(px, py, button="left", clicks=1)
-                _AD_GUARD_LAST_OS_CLICK = time.monotonic()
-                time.sleep(0.35)
+            def _guard_probe() -> dict:
                 try:
-                    raw_after_click = execute_js(bkey, verify_probe).strip()
-                    after_click = json.loads(raw_after_click) if raw_after_click else {}
+                    raw_c = execute_js(bkey, verify_probe).strip()
+                    return json.loads(raw_c) if raw_c else {}
                 except Exception:
-                    after_click = {}
-                if _probe_confirms_no_ad(after_click):
+                    return {}
+
+            try:
+                _AD_GUARD_LAST_OS_CLICK = time.monotonic()
+                ok, method, (px, py) = _click_skip_button_reliable(
+                    bkey,
+                    click_info,
+                    probe_fn=_guard_probe,
+                    js_click_fn=lambda: execute_js(bkey, probe_and_js_click),
+                    focus_browser=False,
+                    use_active_tab_only=True,
+                )
+                if ok:
                     _LAST_SKIP_AD_TS = time.monotonic()
-                    print(f"[AdGuard] ⚡ Auto-skipped promotional ad via real mouse click ('{click_info.get('label', 'Skip Ad')}') at ({px}, {py})")
+                    print(f"[AdGuard] ⚡ Auto-skipped promotional ad via {method} ('{click_info.get('label', 'Skip Ad')}') at ({px}, {py})")
                 else:
                     print(f"[AdGuard] Skip click at ({px}, {py}) did not dismiss the ad; will retry.")
             except Exception as e:

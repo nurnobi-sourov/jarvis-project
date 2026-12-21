@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from datetime import datetime
 from threading import Lock
 from pathlib import Path
@@ -19,7 +20,7 @@ MEMORY_PATH      = BASE_DIR / "memory" / "long_term.json"
 # worst case they can copy it back to long_term.json by hand.
 BACKUP_PATH      = BASE_DIR / "memory" / "long_term.plaintext.bak"
 _lock            = Lock()
-MAX_VALUE_LENGTH = 380
+MAX_VALUE_LENGTH = 500
 
 # ── Why there are two very different numbers here ────────────────────────────
 #
@@ -42,17 +43,25 @@ MAX_VALUE_LENGTH = 380
 # Everything above the core stays on disk and is fetched on demand by the
 # recall_memory tool — see search_memory() and format_memory_for_prompt().
 MEMORY_MAX_CHARS  = 200_000
-PROMPT_CORE_CHARS = 900
-PROMPT_INDEX_CHARS = 420
+PROMPT_CORE_CHARS = 1400
+PROMPT_INDEX_CHARS = 600
 # Budget for the lessons block injected into every prompt. Closes the reflection
 # feedback loop: the daily reflection pass wrote `learned/<date>` entries but
-# nothing ever read them back — lessons were orphaned. 500 chars holds roughly
-# the 6-10 most recent bullets without dominating the system prompt.
-PROMPT_LESSONS_CHARS = 500
-PROMPT_LESSONS_MAX   = 10
+# nothing ever read them back — lessons were orphaned. 700 chars holds roughly
+# the 8-14 most recent bullets without dominating the system prompt.
+PROMPT_LESSONS_CHARS = 700
+PROMPT_LESSONS_MAX   = 12
 # Most entries any one category may contribute to the core block, so a person
 # with forty stored preferences still gets their sister into the prompt.
-PROMPT_MAX_PER_CATEGORY = 6
+PROMPT_MAX_PER_CATEGORY = 8
+# Recent session summaries + live conversation continuity. Previously session
+# summaries were written to disk but never injected into the prompt, so every
+# fresh session forgot what happened last time.
+PROMPT_SESSIONS_CHARS = 700
+PROMPT_SESSIONS_MAX   = 5
+RECENT_CONTEXT_PATH   = BASE_DIR / "memory" / "recent_context.json"
+_RECENT_CONTEXT_MAX_TURNS = 30
+_RECENT_CONTEXT_TURN_CHARS = 700
 
 def _empty_memory() -> dict:
     return {
@@ -522,7 +531,37 @@ def format_memory_for_prompt(memory: dict | None) -> str:
                        + (f" (+{len(indexed) - len(names)} more)"
                           if len(indexed) > len(names) else ""))
 
-    # 4. Lessons distilled by the daily reflection pass — things that went
+    # 4. Previous session summaries — what the two of you actually did last
+    # time. These used to be written to disk and then never read back.
+    sessions = memory.get("sessions", [])
+    if isinstance(sessions, list) and sessions:
+        budget = PROMPT_SESSIONS_CHARS
+        kept_sessions: list[str] = []
+        for sess in reversed(sessions):
+            if len(kept_sessions) >= PROMPT_SESSIONS_MAX:
+                break
+            if not isinstance(sess, dict):
+                continue
+            summary = str(sess.get("summary") or "").strip()
+            if not summary:
+                continue
+            date = str(sess.get("date") or "").strip()
+            line = f"• {date + ': ' if date else ''}{summary}"
+            if len(line) > budget:
+                if kept_sessions:
+                    break
+                line = line[:max(40, budget - 1)].rstrip() + "…"
+            kept_sessions.append(line)
+            budget -= len(line) + 1
+        if kept_sessions:
+            out.append("")
+            out.append(
+                "[RECENT SESSIONS — continuity from your previous conversations "
+                "with this person]"
+            )
+            out.extend(kept_sessions)
+
+    # 5. Lessons distilled by the daily reflection pass — things that went
     # wrong, things that worked, user corrections. Previously these were
     # written to disk but never read; this block closes the feedback loop.
     lessons = _collect_lessons(memory)
@@ -582,7 +621,7 @@ def search_memory(query: str, limit: int = 8) -> str:
     rows: list[tuple[int, str, str, str]] = []
     for cat, items in memory.items():
         if not isinstance(items, dict):
-            continue                     # skip 'sessions', which is a list
+            continue                     # sessions are handled below (a list)
         for key, entry in items.items():
             val = _entry_value(entry)
             if not val:
@@ -590,6 +629,21 @@ def search_memory(query: str, limit: int = 8) -> str:
             s = _score(words, cat, key, val) if words else 1
             if s > 0:
                 rows.append((s, cat, key, val))
+
+    # Session summaries are a list, not a dict — include them so questions
+    # like "what did we do last time?" can be answered by recall_memory too.
+    sessions = memory.get("sessions", [])
+    if isinstance(sessions, list):
+        for idx, sess in enumerate(sessions):
+            if not isinstance(sess, dict):
+                continue
+            summary = str(sess.get("summary") or "").strip()
+            if not summary:
+                continue
+            date = str(sess.get("date") or "").strip()
+            s = _score(words, "sessions", date, summary) if words else 1
+            if s > 0:
+                rows.append((s, "sessions", date or f"session_{idx + 1}", summary))
 
     if not rows:
         return (f"Nothing stored about '{query}'." if query
@@ -649,11 +703,11 @@ forget_memory = forget
 
 # ── Session memory ─────────────────────────────────────────────────────────────
 
-_SESSION_MAX = 3   # safety cap — in practice 0-1 entries after pop
+_SESSION_MAX = 6   # keep a handful of recent session summaries for continuity
 
 
 def save_session_summary(summary: str, language: str = "") -> None:
-    """Append a 1-2 sentence session summary to long_term.json['sessions']."""
+    """Append a short session summary to long_term.json['sessions']."""
     summary = (summary or "").strip()
     if not summary:
         return
@@ -663,7 +717,7 @@ def save_session_summary(summary: str, language: str = "") -> None:
         sessions = []
     entry: dict = {
         "date":    datetime.now().strftime("%Y-%m-%d"),
-        "summary": summary[:280],
+        "summary": summary[:500],
     }
     if language:
         entry["language"] = language
@@ -695,3 +749,129 @@ def pop_last_session() -> dict | None:
     except Exception as e:
         print(f"[Memory] ⚠️ pop_last_session error: {e}")
         return None
+
+
+# ── Recent conversation continuity ────────────────────────────────────────────
+#
+# The Live session keeps its own short-term context, but a fresh launch or a
+# dropped connection used to forget the last few exchanges entirely. These
+# helpers persist a small tail of the conversation (encrypted when at-rest
+# encryption is available) and format it for the system prompt so JARVIS can
+# continue naturally without the user repeating themselves.
+
+def _read_private_json(path: Path) -> dict | None:
+    try:
+        if not path.exists():
+            return None
+        blob = path.read_bytes()
+        try:
+            from core import secrets as _secrets
+            if _secrets.is_encrypted(blob):
+                plain = _secrets.decrypt_bytes(blob)
+                if plain is None:
+                    return None
+                data = json.loads(plain.decode("utf-8"))
+                return data if isinstance(data, dict) else None
+        except Exception:
+            pass
+        data = json.loads(blob.decode("utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _write_private_json(path: Path, data: dict) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        plaintext = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+        ciphertext: bytes | None = None
+        try:
+            from core import secrets as _secrets
+            if _secrets.encryption_available():
+                ciphertext = _secrets.encrypt_bytes(plaintext)
+        except Exception:
+            ciphertext = None
+        path.write_bytes(ciphertext if ciphertext is not None else plaintext)
+    except Exception as e:
+        print(f"[Memory] ⚠️ Recent context save failed: {e}")
+
+
+def load_recent_turns() -> list[dict]:
+    """Return persisted recent conversation turns (oldest first)."""
+    with _lock:
+        data = _read_private_json(RECENT_CONTEXT_PATH) or {}
+    raw = data.get("turns") if isinstance(data, dict) else []
+    out: list[dict] = []
+    if isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "").lower().strip()
+            text = str(item.get("text") or "").strip()
+            if role not in ("user", "assistant") or not text:
+                continue
+            out.append({
+                "role": role,
+                "text": text[:_RECENT_CONTEXT_TURN_CHARS],
+                "ts":   item.get("ts", 0),
+            })
+    return out[-_RECENT_CONTEXT_MAX_TURNS:]
+
+
+def append_recent_turn(role: str, text: str) -> None:
+    """Append one user/assistant turn to the persistent continuity tail."""
+    role = "user" if str(role or "").lower().strip() == "user" else "assistant"
+    text = str(text or "").strip()
+    if not text:
+        return
+    text = text[:_RECENT_CONTEXT_TURN_CHARS]
+    turns = load_recent_turns()
+    now = time.time()
+    # Typed commands can also arrive back via input transcription; don't store
+    # the same consecutive turn twice within a few seconds.
+    if turns and turns[-1].get("role") == role:
+        last_text = str(turns[-1].get("text") or "").strip()
+        try:
+            last_ts = float(turns[-1].get("ts") or 0.0)
+        except (TypeError, ValueError):
+            last_ts = 0.0
+        if last_text == text and (now - last_ts) < 8.0:
+            return
+    turns.append({"role": role, "text": text, "ts": now})
+    turns = turns[-_RECENT_CONTEXT_MAX_TURNS:]
+    with _lock:
+        _write_private_json(RECENT_CONTEXT_PATH, {
+            "turns": turns,
+            "updated_at": now,
+        })
+
+
+def format_recent_context_for_prompt(turns: list[dict] | None = None,
+                                     max_turns: int = 14,
+                                     max_chars: int = 3200) -> str:
+    """Render recent conversation turns as a compact system-prompt block."""
+    if turns is None:
+        turns = load_recent_turns()
+    if not turns:
+        return ""
+    selected: list[str] = []
+    used = 0
+    for turn in reversed(turns[-max_turns:]):
+        role = str(turn.get("role") or "").lower()
+        text = " ".join(str(turn.get("text") or "").split())
+        if not text:
+            continue
+        label = "User" if role == "user" else "JARVIS"
+        line = f"{label}: {text[:500]}"
+        if used + len(line) + 1 > max_chars:
+            break
+        selected.append(line)
+        used += len(line) + 1
+    if not selected:
+        return ""
+    selected.reverse()
+    return (
+        "[RECENT CONVERSATION — continuity from just before; use naturally, "
+        "do not repeat it verbatim]\n"
+        + "\n".join(selected) + "\n"
+    )
