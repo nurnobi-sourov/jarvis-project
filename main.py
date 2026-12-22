@@ -765,6 +765,11 @@ class JarvisLive:
         self._briefing_sent    = False          # morning briefing fires once per process
         self._started_at       = time.monotonic()
         self._last_user_text   = ""
+        # 24-bag brain reflex state: code acts if the Live model only talks.
+        self._last_tool_ts     = 0.0
+        self._reflex_gen       = 0
+        self._last_brain_goal  = ""
+        self._question_breaker = None
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
         self._proactive        = ProactiveEngine()
         self._last_user_speech = time.monotonic()  # updated on every user utterance
@@ -1573,6 +1578,7 @@ class JarvisLive:
 
     async def _execute_tool(self, fc) -> types.FunctionResponse:
         self._in_tool_call = True
+        self._last_tool_ts = time.monotonic()
         # Central cursor lease: EVERY tool shows the JARVIS cursor while it
         # works, not only browser/computer handlers that opted in. A long
         # web_search previously ran with no visible sign of work at all.
@@ -1633,6 +1639,84 @@ class JarvisLive:
             self._in_tool_call = False
             if _cursor_lease:
                 agent_cursor.end_activity()
+
+    def _brain_reflex_schedule(self, user_text: str) -> None:
+        """24-bag: clear command + no tool call from the Live model within
+        a grace period => CODE executes the plan itself. The model
+        narrating / asking 'ki korte chan?' can no longer stall basic
+        work. Diagnostics line goes to the panel (next video shows why).
+        """
+        try:
+            from core import brain as _brain
+            from core import speech_gate as _sg
+            decision = _brain.reflex_decision(
+                user_text, media_playing=_sg.media_playing(),
+                last_goal=getattr(self, "_last_brain_goal", ""))
+            self.ui.write_log("SYS: " + _brain.diagnostics_line(
+                user_text, decision))
+            if decision["action"] != "execute_plan":
+                return
+            goal = decision["goal"]
+            if goal == getattr(self, "_last_routed_goal", ""):
+                return
+            self._reflex_gen += 1
+            gen = self._reflex_gen
+            speech_ts = time.monotonic()
+
+            async def _reflex():
+                await asyncio.sleep(2.5)
+                if gen != self._reflex_gen:
+                    return
+                # Model acted on its own — code stands down (no double run).
+                if getattr(self, "_last_tool_ts", 0.0) > speech_ts - 20.0 \
+                        and getattr(self, "_last_tool_ts", 0.0) > 0:
+                    # Tool call after this utterance began: check recency
+                    # against the utterance window, not process start.
+                    if time.monotonic() - self._last_tool_ts < 6.0:
+                        return
+                if goal == getattr(self, "_last_routed_goal", ""):
+                    return
+                self._last_routed_goal = goal
+                self._last_brain_goal = goal
+                self.ui.write_log(
+                    f"SYS: BRAIN reflex executing (model made no tool "
+                    f"call): {goal[:90]}")
+                try:
+                    decls = (TOOL_DECLARATIONS
+                             + self._action_registry.get_tool_declarations()
+                             + self._plugin_registry.get_tool_declarations()
+                             + self._mcp.get_tool_declarations())
+                    _SKIP = {"agent", "screen_process", "vision_stream",
+                             "close_camera", "manage_monitor",
+                             "shutdown_jarvis"}
+                    decls = [d for d in decls
+                             if (d.get("name") if isinstance(d, dict)
+                                 else getattr(d, "name", "")) not in _SKIP]
+                    loop = asyncio.get_event_loop()
+                    steps = await loop.run_in_executor(
+                        None, lambda: agent_planner.plan_goal(
+                            goal, decls, log=lambda m: print(m)))
+                    task_id = agent_planner.commit_plan(goal, steps)
+                    for _old in agent_tasks.list_tasks(
+                            status=["planned", "running", "awaiting_user"],
+                            limit=20):
+                        if int(_old["id"]) != int(task_id):
+                            agent_tasks.cancel_task(int(_old["id"]))
+                    self.ui.write_log(
+                        f"SYS: BRAIN task #{task_id} planned "
+                        f"({len(steps)} step(s)).")
+                    self.plugin_say(
+                        "Code is already executing the user's command: "
+                        f"{goal}. Do NOT ask what they want, do NOT "
+                        "narrate steps. Stay silent until the verified "
+                        "result, then one short line in their language.")
+                except Exception as _rx:
+                    print(f"[Brain] reflex error: {_rx}")
+                    self.ui.write_log(f"SYS: BRAIN reflex failed: {_rx}")
+
+            asyncio.get_running_loop().create_task(_reflex())
+        except Exception as _be:
+            print(f"[Brain] reflex schedule note: {_be}")
 
     def _arm_fallback_watchdog(self) -> None:
         """Backstop: if the model never voices a finished tool result
@@ -2811,7 +2895,17 @@ class JarvisLive:
                                                   "tone": reading.suggested_tone},
                                         )
                                 except Exception as _em_err:
-                                    print(f"[JARVIS] ⚠ emotion read: {_em_err}")
+                                    # core.emotion may be absent (24-bag:
+                                    # emotion never read). Brain fallback.
+                                    try:
+                                        from core import brain as _brain_em
+                                        self._last_emotion = \
+                                            _brain_em.detect_emotion(full_in)
+                                    except Exception:
+                                        print(f"[JARVIS] ⚠ emotion read: {_em_err}")
+                                # 24-bag brain reflex: code executes clear
+                                # commands if the model only talks.
+                                self._brain_reflex_schedule(full_in)
                             in_buf = []
 
                             full_out = " ".join(out_buf).strip()
@@ -2824,6 +2918,30 @@ class JarvisLive:
                             if full_out:
                                 self._last_out_logged = full_out
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
+                                # 24-bag question loop: same clarifying
+                                # question twice => act, don't ask again.
+                                try:
+                                    from core import brain as _brain_q
+                                    if self._question_breaker is None:
+                                        self._question_breaker = \
+                                            _brain_q.QuestionLoopBreaker()
+                                    if self._question_breaker.note_assistant(
+                                            full_out):
+                                        self.ui.write_log(
+                                            "SYS: BRAIN question loop "
+                                            "broken — acting, not asking.")
+                                        self.plugin_say(
+                                            "STOP asking what the user "
+                                            "wants. They already told you: "
+                                            f"{self._last_brain_goal or self._last_user_text}. "
+                                            "Execute it now with tools. "
+                                            "One short calm line only, "
+                                            "in their language.")
+                                        if self._last_brain_goal:
+                                            self._brain_reflex_schedule(
+                                                self._last_brain_goal)
+                                except Exception:
+                                    pass
                                 self._session_log.append(f"{self._asst_name}: {full_out}")
                                 try:
                                     from core import context_buffer as _cb_asst

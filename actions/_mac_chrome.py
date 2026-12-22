@@ -1006,6 +1006,38 @@ def click_video(browser: str = "chrome", index: int = 1, sort: str | None = None
     )
     out = execute_js(browser, pick_js).strip()
     if out.startswith("NONE|"):
+        # 24-bag brain recovery: "No results found" (garbled query) or
+        # named video absent => correct the query and retry ONCE by
+        # navigating to a fresh YouTube search, instead of stalling /
+        # asking the user to repeat. Recursion depth 1 via env-free flag
+        # on the function object.
+        if text and not getattr(click_video, "_retrying", False):
+            try:
+                from core.brain import no_results_retry_queries
+                page_txt = ""
+                try:
+                    page_txt = execute_js(
+                        browser,
+                        "(() => (document.body.innerText||'')"
+                        ".slice(0,2000))()")
+                except Exception:
+                    pass
+                retries = no_results_retry_queries(text)
+                if retries and ("no results" in page_txt.lower()
+                                or out == "NONE|0"):
+                    from urllib.parse import quote_plus
+                    click_video._retrying = True
+                    try:
+                        navigate(browser, "https://www.youtube.com/"
+                                 "results?search_query="
+                                 + quote_plus(retries[0]))
+                        _t.sleep(2.2)
+                        return click_video(browser, index=idx, sort=sort,
+                                           text=retries[0])
+                    finally:
+                        click_video._retrying = False
+            except Exception:
+                pass
         cnt = out.split("|", 1)[1]
         return (f"FAILED: found only {cnt} video(s) on the current page ({cur_url}) — "
                 f"cannot play video #{idx}. Do NOT claim a video is playing.")

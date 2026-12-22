@@ -2914,6 +2914,25 @@ def browser_control(
         alt = (params.get("text") or "").strip()
         if alt:
             params["query"] = alt
+    # 24-bag brain: garbled speech query -> corrected query BEFORE search
+    # ('yo yoyo honey singer' -> 'Yo Yo Honey Singh'; else YouTube
+    # "No results found" and Jarvis stalls). YouTube engine only, so
+    # general web searches keep their exact wording.
+    if action == "search" and params.get("query") and \
+            (params.get("engine") or "").lower() == "youtube":
+        try:
+            from core.brain import clean_search_query as _csq
+            _cleaned = _csq(str(params["query"]))
+            if _cleaned:
+                params["query"] = _cleaned
+        except Exception:
+            pass
+    if action == "click_video" and params.get("text"):
+        try:
+            from core.brain import clean_search_query as _csq2
+            params["text"] = _csq2(str(params["text"]))
+        except Exception:
+            pass
 
     # ── Play a YouTube video ─────────────────────────────────────────────────
     # Resolve the video and open its watch page directly: it autoplays, so no
