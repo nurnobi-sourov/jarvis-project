@@ -570,7 +570,11 @@ TOOL_DECLARATIONS = [
             "verifies each step. DO NOT call agent for one tool call, for a "
             "factual question you already know, or for complex in-page web UI "
             "(Ads Manager/forms/dropdowns — that is browser_autopilot). "
-            "The agent is for executing work, not for thinking."
+            "ALSO use agent for business/report/outreach/research+file "
+            "goals — it decomposes into sub-agents (researcher/analyst/"
+            "writer/outreach/verifier), produces verified files under "
+            "~/JarvisWork, and stops for approval before publish/spend/"
+            "send. The agent is for executing work, not for thinking."
         ),
         "parameters": {
             "type": "OBJECT",
@@ -1056,6 +1060,17 @@ class JarvisLive:
         exactly like a proactive check-in; Gemini phrases it naturally in the
         user's language. Silently a no-op when no session is connected.
         """
+        # 22-bag echo loop: same claim spoken ~10x. Dedupe identical
+        # instructions within 25s (terminal task outcomes included).
+        import time as _pt
+        _now = _pt.monotonic()
+        _seen = getattr(self, "_plugin_say_seen", None)
+        if _seen is None:
+            _seen = self._plugin_say_seen = {}
+        _key = (instruction or "").strip()[:300]
+        if _now - _seen.get(_key, -999) < 25:
+            return
+        _seen[_key] = _now
         loop = getattr(self, "_loop", None)
         if not loop or not self.session:
             return
@@ -1636,6 +1651,32 @@ class JarvisLive:
         name = fc.name
         args = dict(fc.args or {})
 
+        # ── Code router (22-bag): compound / long-horizon goals belong to
+        # the agent worker, decided in code. If the Live model improvised
+        # a single tool instead, redirect to agent plan with the user's
+        # exact goal — deterministic brain, context, verification. The
+        # FunctionResponse still answers under the original tool name.
+        _ROUTER_EXEMPT = {"agent", "browser_autopilot", "save_memory",
+                          "recall_memory", "semantic_recall",
+                          "screen_process", "vision_stream", "close_camera",
+                          "shutdown_jarvis", "system_status",
+                          "manage_monitor", "undo"}
+        if name not in _ROUTER_EXEMPT:
+            try:
+                from core.router import force_agent as _force_agent
+                _goal_txt = (getattr(self, "_last_user_text", "") or "").strip()
+                _fresh = (time.monotonic()
+                          - getattr(self, "_last_user_speech", 0.0)) < 45.0
+                _last_routed = getattr(self, "_last_routed_goal", "")
+                if (_goal_txt and _fresh and _goal_txt != _last_routed
+                        and _force_agent(_goal_txt)):
+                    print(f"[Router] {name} -> agent plan: {_goal_txt[:80]}")
+                    self._last_routed_goal = _goal_txt
+                    name = "agent"
+                    args = {"action": "plan", "goal": _goal_txt}
+            except Exception as _route_err:
+                print(f"[Router] note: {_route_err}")
+
         # Prevent infinite identical tool-call loops (e.g. Live model repeatedly
         # calling browser_control(click_video, sort="popular") after it already succeeded).
         _repeatable_actions = {
@@ -2108,7 +2149,7 @@ class JarvisLive:
             _sched = None
         _extra = {"scheduling": _sched} if _sched else {}
         return types.FunctionResponse(
-            id=fc.id, name=name,
+            id=fc.id, name=fc.name,
             response={"result": result},
             **_extra
         )

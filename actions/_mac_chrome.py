@@ -1143,6 +1143,45 @@ def _window_count(browser: str) -> int:
 _LAST_PROFILE_OPEN: tuple[float, str, str, str] = (0.0, "", "", "")
 
 
+def front_profile_name(browser: str = "chrome") -> str:
+    """Best-effort name of the profile owning the FRONT Chrome window, read
+    from the Profiles menu checkmark (AXMenuItemMarkChar). Empty if unreadable.
+    22-bag: open_profile claimed success while the wrong profile was front —
+    window-count>0 is not identity verification."""
+    app = app_name((browser or "chrome").lower().strip()) or "Google Chrome"
+    script = (
+        f'tell application "System Events" to tell process "{app}"\n'
+        '  tell menu bar 1\n'
+        '    if exists menu bar item "Profiles" then\n'
+        '      tell menu bar item "Profiles" to tell menu 1\n'
+        '        repeat with mi in menu items\n'
+        '          try\n'
+        '            if (value of attribute "AXMenuItemMarkChar" of mi) is not missing value then return name of mi as text\n'
+        '          end try\n'
+        '        end repeat\n'
+        '      end tell\n'
+        '    end if\n'
+        '  end tell\n'
+        'end tell\n'
+        'return ""'
+    )
+    try:
+        return _run_osascript(script, timeout=6.0).strip()
+    except Exception:
+        return ""
+
+
+def _profile_matches(front: str, matched: dict) -> bool:
+    if not front:
+        return True  # unreadable: cannot disprove; caller still navigates
+    f = re.sub(r"[^a-z0-9]+", " ", front.lower()).strip()
+    for cand in (matched.get("name"), matched.get("gaia"), matched.get("shortcut"), matched.get("email")):
+        c = re.sub(r"[^a-z0-9]+", " ", (cand or "").lower()).strip()
+        if c and (c in f or f in c):
+            return True
+    return False
+
+
 def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> str:
     """Open or switch to a specific Chrome/Brave/Edge user profile by name or
     email (e.g. 'trial ai', 'Md Nurnobi', 'dev'), optionally opening `url` in
@@ -1233,6 +1272,15 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> s
                     activate(bkey)
                 except Exception:
                     pass
+                # Identity check: front window must belong to matched profile.
+                _front = front_profile_name(bkey)
+                if not _profile_matches(_front, matched):
+                    return (
+                        f"FAILED: {app} front window is profile '{_front}', not "
+                        f"'{matched['display']}'. Did NOT navigate in the wrong "
+                        f"profile. Retry open_profile or click the '{matched['name'] or want}' "
+                        f"profile window first."
+                    )
                 if clean_url:
                     try:
                         cur = active_url(bkey)

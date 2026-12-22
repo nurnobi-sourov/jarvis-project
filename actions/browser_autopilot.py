@@ -586,6 +586,20 @@ def _values_match(want: str, got: str) -> bool:
     nw = _parse_pure_num(w)
     ng = _parse_pure_num(g)
     if nw is not None and ng is not None:
+        # 22-bag: "$5" typed into a BDT field verified as correct because
+        # currency was stripped. Currency mismatch only matches when the
+        # converted amount matches (USD x ~125 = BDT).
+        def _cur(x):
+            xl = x.lower()
+            if "$" in x or "usd" in xl or "dollar" in xl:
+                return "USD"
+            if "\u09f3" in x or "bdt" in xl or "taka" in xl:
+                return "BDT"
+            return ""
+        cw, cg = _cur(w), _cur(g)
+        if cw and cg and cw != cg:
+            conv = nw * 125 if cw == "USD" else nw / 125
+            return abs(conv - ng) <= max(1.0, conv * 0.02)
         return abs(nw - ng) < 1e-4
     return False
 
@@ -593,6 +607,30 @@ def _values_match(want: str, got: str) -> bool:
 def _type_dom_idx(browser: str, idx: int, text: str,
                   clear: bool = True, press_enter: bool = False) -> str:
     """Highlight, glide mouse, focus input #idx, clear, and paste/type React-safely."""
+    # Currency guard (22-bag budget bug): if the amount carries $/USD but the
+    # field's surrounding UI is BDT (or vice versa), convert BEFORE typing.
+    try:
+        _m = re.fullmatch(r"\s*([$\u09f3]?)\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(usd|bdt|dollars?|taka)?\s*",
+                          (text or ""), re.I)
+        if _m:
+            _sym, _amt, _unit = _m.group(1), float(_m.group(2).replace(",", "")), (_m.group(3) or "").lower()
+            _want_cur = "USD" if (_sym == "$" or _unit.startswith(("usd", "dollar"))) else \
+                        "BDT" if (_sym == "\u09f3" or _unit in ("bdt", "taka")) else ""
+            if _want_cur:
+                _ctx = _mc.execute_js(browser, f"""(() => {{
+                  const el = (window.__jarvisAPList || [])[{int(idx) - 1}];
+                  if (!el) return '';
+                  let n = el, txt = '';
+                  for (let i = 0; i < 5 && n; i++) {{ n = n.parentElement; if (n) txt += ' ' + (n.innerText || '').slice(0, 300); }}
+                  return txt.slice(0, 600);
+                }})()""") or ""
+                _field_cur = "BDT" if ("\u09f3" in _ctx or "BDT" in _ctx) else \
+                             "USD" if ("$" in _ctx or "USD" in _ctx) else ""
+                if _field_cur and _field_cur != _want_cur:
+                    _conv = _amt * 125 if _want_cur == "USD" else _amt / 125
+                    text = f"{_conv:.2f}".rstrip("0").rstrip(".")
+    except Exception:
+        pass
     js = _mc._VISUAL_FX_JS + f"""
     (() => {{
       const list = window.__jarvisAPList || [];
@@ -820,6 +858,7 @@ CRITICAL RULES:
    - NEVER click `"Close"` at the bottom-left of the campaign editor! NEVER press `"Escape"` inside the campaign editor!
    - IF `"Publish draft items?"` modal EVER appears: click ONLY its top-right `×` icon (NEVER `"Close"`!).
    - NEVER set `"enter": true` on Campaign name, Ad set name, Ad name, or Daily budget inputs — always `"enter": false`! NEVER click old autocomplete suggestions!
+   - **Fill known fields first:** if name/budget/targeting already given in GOAL or LIVE USER UPDATES, fill them immediately — never stall on need_input for information already provided (22-bag 62s stall).
    - **Campaign tab:** If creating a new campaign WITHOUT a specified Campaign Name or Budget yet (and `LIVE USER UPDATES` is empty while Campaign name still says `"New <Objective> Campaign"`), return `need_input` right on the Campaign tab asking concisely for Campaign Name & Daily Budget instead of clicking `Next`. Once a name is given (or user asked you to invent creative names), fill **Campaign name** (`"enter": false`), verify it updated in the left tree, then click **`Next`**. (When `Budget strategy` is `Ad set budget`, Daily Budget is on the **Ad Set** tab, NOT Campaign tab.)
    - **Ad Set tab (CRITICAL ORDER — TOP TO BOTTOM):**
      * **`Ad set name`:** At the VERY TOP (`scrollPct: 0%`). If `canScrollUp=true` and Ad Set still says `"New <Objective> Ad Set"`, scroll UP first and set a clear `Ad set name` (`"enter": false`).
@@ -833,7 +872,19 @@ CRITICAL RULES:
      * Scroll down on the **Ad** tab to **`Ad creative`** (ensure `Ad setup` is `Create ad` if uploading a new video) until **`Add media` / `Add video`** is visibly on screen, then return `done` or `need_input` letting the user upload their video!
 5. CHECKLIST HONESTY GATE: Maintain `"checklist"` accurately every step. NEVER return `"done"` while ANY checklist item is still `"done": false`! Only mark an item `done: true` AFTER visibly seeing the change on screen.
 6. LIVE USER UPDATES: `LIVE USER UPDATES` override any earlier conflicting instruction in `GOAL`. Update your checklist immediately and execute them before returning `done`!
-7. SAFETY BOUNDARY: NEVER click irreversible buttons (`Publish`, `Pay`, `Confirm Payment`, `Place Order`, `Delete`). Stop cleanly once all requested draft fields and the Media upload section are visibly ready.
+7. IDENTITY / LOGIN WALL (22-bag): Account work (Ads Manager, Gmail,
+   Facebook, dashboards) must stay in the already-open logged-in tab/window.
+   NEVER open incognito, a new profile, or a fresh login page for account
+   work unless the user explicitly asked for incognito. If a login/password
+   wall appears, STOP with need_input naming it — never type credentials,
+   never wander to another window/profile hunting for the account.
+8. VALIDATION ERRORS ARE TASKS: if the page shows a red validation error
+   (e.g. "budget must be at least 125.51" because 5 was typed into a BDT
+   field while the user said 5 dollars), READ it and fix the field
+   (convert currency: USD amount x ~125 = BDT, or set the minimum the page
+   demands and report it). Never click Next past a visible error, never
+   declare done with an error banner on screen.
+9. SAFETY BOUNDARY: NEVER click irreversible buttons (`Publish`, `Pay`, `Confirm Payment`, `Place Order`, `Delete`). Stop cleanly once all requested draft fields and the Media upload section are visibly ready.
 """
 
 

@@ -1,0 +1,87 @@
+{
+  "router_compound_agent": {
+    "pass": 338,
+    "fail": 0,
+    "examples": []
+  },
+  "router_long_horizon_agent": {
+    "pass": 96,
+    "fail": 0,
+    "examples": []
+  },
+  "router_direct": {
+    "pass": 360,
+    "fail": 0,
+    "examples": []
+  },
+  "router_known_site_agent": {
+    "pass": 100,
+    "fail": 0,
+    "examples": []
+  },
+  "currency_values_match": {
+    "pass": 120,
+    "fail": 0,
+    "examples": []
+  },
+  "graph_invariants": {
+    "pass": 60,
+    "fail": 0,
+    "examples": []
+  },
+  "graph_validates_as_plan": {
+    "pass": 60,
+    "fail": 0,
+    "examples": []
+  },
+  "graph_parallel_research": {
+    "pass": 38,
+    "fail": 0,
+    "examples": []
+  },
+  "approval_detected": {
+    "pass": 210,
+    "fail": 0,
+    "examples": []
+  },
+  "approval_not_false_positive": {
+    "pass": 150,
+    "fail": 0,
+    "examples": []
+  },
+  "fast_plan_whole_or_none": {
+    "pass": 48,
+    "fail": 0,
+    "examples": []
+  },
+  "fast_plan_youtube": {
+    "pass": 6,
+    "fail": 0,
+    "examples": []
+  },
+  "run_graph_failure_injection": {
+    "pass": 2000,
+    "fail": 0,
+    "examples": []
+  },
+  "dom_find_best": {
+    "pass": 3600,
+    "fail": 0,
+    "examples": []
+  },
+  "work_product_files": {
+    "pass": 42,
+    "fail": 0,
+    "examples": []
+  },
+  "business_pack_files": {
+    "pass": 60,
+    "fail": 0,
+    "examples": []
+  },
+  "fuzz_no_crash": {
+    "pass": 60000,
+    "fail": 0,
+    "examples": []
+  }
+}

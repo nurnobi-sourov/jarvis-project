@@ -207,6 +207,7 @@ class TaskWorker:
         verb = step["verb"]
         verify = step.get("verify") or {}
         task_id = step["task_id"]
+        args = _resolve_placeholders(task_id, args)
         repairs = 0
         attempted_keys: set[str] = {_args_key(tool, args)}
         _journal.write("step_start", task_id=task_id, step_id=sid,
@@ -576,6 +577,28 @@ class TaskWorker:
 # long ceilings; everything else still gets minutes, not seconds.
 _LONG_TOOLS = {"browser_autopilot", "research", "downloader", "dev_agent",
                "market_research", "report_gen"}
+
+
+def _resolve_placeholders(task_id: int, args: dict) -> dict:
+    """Sub-agent state passing: {{step<idx>.result}} in args is replaced
+    with that step's stored result, so research findings actually reach
+    the writer/business step instead of a generic shell file."""
+    import re as _re
+    try:
+        by_idx = {s["idx"]: (s.get("result") or "")
+                  for s in _tasks.task_steps(task_id)}
+    except Exception:
+        return args
+    def sub(v):
+        if isinstance(v, str):
+            return _re.sub(r"\{\{step(\d+)\.result\}\}",
+                           lambda m: by_idx.get(int(m.group(1)), "")[:6000], v)
+        if isinstance(v, dict):
+            return {k: sub(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [sub(x) for x in v]
+        return v
+    return sub(dict(args or {}))
 
 
 def _default_timeout_s(tool: str) -> float:

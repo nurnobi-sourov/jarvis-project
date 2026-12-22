@@ -19,7 +19,7 @@ from core import tasks as _tasks
 
 # How many steps a single plan may contain. Guard against runaway plans; a
 # goal that needs more is better split by the user into separate asks.
-_MAX_STEPS = 24
+_MAX_STEPS = 40
 
 
 _SYSTEM_PROMPT = """\
@@ -95,6 +95,7 @@ _CORE_TOOLS = {
     "browser_control", "browser_autopilot", "computer_control", "open_app",
     "web_search", "research", "shell", "python_exec", "file_controller",
     "screen_process", "send_message", "todo", "reminder",
+    "work_product", "business_ops",
 }
 _STOP = {"the", "a", "an", "to", "of", "in", "on", "for", "and", "or",
          "my", "me", "please", "jarvis", "koro", "kore", "dao", "ta", "te"}
@@ -213,6 +214,11 @@ def _auto_verify(tool: str, args: dict) -> dict | None:
     failure-checks the result string)."""
     if tool == "web_search":
         return {"kind": "result_not_empty"}
+    if tool in ("work_product", "business_ops"):
+        act = str(args.get("action") or "").lower()
+        if act in ("verify", "verify_pack"):
+            return {"kind": "result_contains", "text": "Verified"}
+        return {"kind": "result_contains", "text": "Saved"}
     if tool != "browser_control":
         return None
     action = str(args.get("action") or "").lower()
@@ -310,11 +316,29 @@ def plan_goal(goal: str,
     # ambiguous falls through to the LLM planner unchanged.
     try:
         from core.fast_intent import fast_plan
-        ready = fast_plan(goal, tool_names)
+        from core.orchestrator import is_long_horizon as _lh
+        # Long-horizon goals must never be half-eaten by the fast path
+        # (22-bag class: 'campaign banaw...' -> bare go_to, tail dropped).
+        ready = None if _lh(goal) else fast_plan(goal, tool_names)
         if ready:
             if log:
                 log(f"[Planner] fast-path plan ({len(ready)} step) for: {goal[:80]}")
             return _validate({"plan": ready}, tool_names)
+    except Exception:
+        pass
+
+    # Long-horizon orchestrator: business/report/outreach/campaign goals
+    # decompose into a sub-agent graph in code (researcher/analyst/writer/
+    # outreach/verifier + approval gate) instead of hoping one LLM plan
+    # invents that structure. Falls through if tools are missing.
+    try:
+        from core.orchestrator import decompose, to_plan_steps
+        graph_steps = to_plan_steps(decompose(goal), tool_names)
+        if graph_steps:
+            if log:
+                log(f"[Planner] orchestrator graph ({len(graph_steps)} "
+                    f"sub-agents) for: {goal[:80]}")
+            return _validate({"plan": graph_steps}, tool_names)
     except Exception:
         pass
 
