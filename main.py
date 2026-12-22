@@ -1074,6 +1074,20 @@ class JarvisLive:
         except Exception as e:
             print(f"[PluginSay] {e}")
 
+    def _worker_notify(self, msg: str) -> None:
+        """Worker progress: log everything, SPEAK terminal outcomes.
+
+        Core rebuild audit: notify was wired to write_log only, so a task
+        finishing/failing in the background might never be spoken. Terminal
+        done/failed/blocked lines now go through plugin_say too."""
+        self.ui.write_log(msg)
+        low = (msg or "").lower()
+        if ("task #" in low and ("done" in low or "failed" in low
+                                 or "blocked" in low)):
+            self.plugin_say(
+                "Background agent update for the user, say it briefly in "
+                f"their language, outcome first: {msg}")
+
     def _on_confirmation_resolved(self, title: str, accepted: bool) -> None:
         decision = "confirmed" if accepted else "cancelled"
         self.plugin_say(
@@ -3327,7 +3341,7 @@ class JarvisLive:
                     # Agent worker: lives for the session, dies with the TaskGroup
                     self._worker = TaskWorker(
                         dispatch=self._agent_dispatch,
-                        notify=self.ui.write_log,
+                        notify=self._worker_notify,
                         declarations=self._all_declarations,
                     )
                     tg.create_task(self._worker.run())

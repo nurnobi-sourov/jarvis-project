@@ -358,6 +358,13 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
                  or re.search(re.escape(site) + r"\s*(?:te|e|a|তে|এ)\b", low)
                  or _clean_query(g).lower() in ("", site)):
         plan.navigate(f"open {site}", _SITE_URLS[site], site=site)
+        # Tail clause in the same breath ("ChatGPT khule scroll koro")
+        # must not be dropped (core rebuild audit).
+        if any(w in low for w in _SCROLL_WORDS):
+            direction = "up" if ("upore" in low or "উপরে" in low) else "down"
+            plan.add(f"scroll {direction}", "browser_control",
+                     {"action": "scroll", "direction": direction,
+                      "browser": "chrome"})
         return
 
     # Explicit URL.
@@ -368,6 +375,28 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
             url = "https://" + url
         plan.navigate("open URL", url)
         return
+
+    # "MrBeast search kore chalao" (no YouTube named): search + PLAY means
+    # YouTube search then click_video — never drop the play tail.
+    if any(w in low for w in _SEARCH_WORDS) and \
+            any(w in low for w in _PLAY_WORDS):
+        query = _clean_query(g)
+        if query:
+            args = {"action": "search", "engine": "youtube",
+                    "query": query, "browser": "chrome"}
+            if plan.profile:
+                args["profile"] = plan.profile
+            if plan.incognito:
+                args["incognito"] = True
+                plan.incognito = False
+            plan.add("search YouTube", "browser_control", args,
+                     verify={"kind": "url_contains", "text": "youtube.com"})
+            plan.site = "youtube"
+            plan.add("play video", "browser_control",
+                     {"action": "click_video", "index": 1,
+                      "text": query, "browser": "chrome"},
+                     verify={"kind": "url_contains", "text": "/watch"})
+            return
 
     # Generic search: Google-in-browser only if Google named, else tool.
     if any(w in low for w in _SEARCH_WORDS):

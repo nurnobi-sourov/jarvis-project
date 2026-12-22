@@ -236,6 +236,25 @@ def test_fast_plan_type_uses_dom_core():
     assert "dom_type" in actions, actions
 
 
+def test_fast_plan_never_drops_tail_clause():
+    from core.fast_intent import fast_plan
+    plan = fast_plan("ChatGPT khule scroll koro",
+                     {"browser_control", "web_search"})
+    assert [s["args"].get("action") for s in plan] == ["go_to", "scroll"], plan
+    plan2 = fast_plan("MrBeast search kore chalao",
+                      {"browser_control", "web_search"})
+    assert [s["args"].get("action") for s in plan2] == \
+        ["search", "click_video"], plan2
+
+
+def test_unknown_verifier_fails_and_browser_timeout_bounded():
+    from core.worker import _verify, _default_timeout_s
+    ok, why = _verify({"kind": "nonsense"}, "Clicked", "browser_control", {})
+    assert not ok and "unknown verifier" in why
+    assert _default_timeout_s("browser_control") == 90.0
+    assert _default_timeout_s("browser_autopilot") == 600.0
+
+
 def _find_chrome():
     for name in ("google-chrome", "google-chrome-stable", "chromium",
                  "chromium-browser"):

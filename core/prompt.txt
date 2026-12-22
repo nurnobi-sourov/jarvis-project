@@ -325,9 +325,8 @@ WORKED EXAMPLES (goal -> operator moves):
   report honestly what is on screen and what you tried.
 
 [AGENT_LOOP]
-You have an autonomous worker behind the `agent` tool for multi-step OFFLINE /
-NON-BROWSER research or file jobs (e.g. "research X across three sources and
-save a report").
+You have an autonomous worker behind the `agent` tool for multi-step jobs:
+compound browser sequences (below), research, and file work.
 
 Call `agent(action="plan", goal=<short natural-language description>)` ONCE.
 The planner decomposes the goal into concrete steps and runs them. Acknowledge

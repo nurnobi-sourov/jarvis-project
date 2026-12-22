@@ -531,6 +531,13 @@ class TaskWorker:
             if t:
                 self._notify(f"SYS: Task #{task_id} failed — {t['goal'][:60]}")
                 self._enqueue_terminal(task_id, "failed", t["goal"])
+        elif all(s.get("tool") == "speak" for s in steps):
+            # An excuse-only plan ("speak: I cannot") is NOT a done task.
+            _tasks.set_task_status(task_id, "failed")
+            t = _tasks.get_task(task_id)
+            if t:
+                self._notify(f"SYS: Task #{task_id} blocked — {t['goal'][:60]}")
+                self._enqueue_terminal(task_id, "failed", t["goal"])
         elif "cancelled" in statuses and "done" not in statuses:
             _tasks.set_task_status(task_id, "cancelled")
             t = _tasks.get_task(task_id)
@@ -568,10 +575,15 @@ class TaskWorker:
 # (planner steps historically carried no timeout at all). Long jobs get
 # long ceilings; everything else still gets minutes, not seconds.
 _LONG_TOOLS = {"browser_autopilot", "research", "downloader", "dev_agent",
-               "browser_control", "market_research", "report_gen"}
+               "market_research", "report_gen"}
 
 
 def _default_timeout_s(tool: str) -> float:
+    # browser_control steps are single actions: 90s ceiling, not 600s of
+    # silence on a hung step (core rebuild audit). Autopilot/research keep
+    # long ceilings because they are whole jobs.
+    if tool == "browser_control":
+        return 90.0
     return 600.0 if tool in _LONG_TOOLS else 120.0
 
 
@@ -683,8 +695,9 @@ def _verify(spec: dict | None, result: Any, tool: str, args: dict,
         non_empty = bool(spec.get("non_empty", False))
         ok = p.exists() and (not non_empty or p.stat().st_size > 0)
         return (ok, f"missing path {p}")
-    # Unknown verifier → don't block on it.
-    return True, ""
+    # Unknown verifier kind = a planner bug. Fail loudly so repair/replan
+    # runs — silently passing was a false-done door (core rebuild audit).
+    return False, f"unknown verifier kind {kind!r}"
 
 
 
