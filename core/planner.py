@@ -95,7 +95,8 @@ _CORE_TOOLS = {
     "browser_control", "browser_autopilot", "computer_control", "open_app",
     "web_search", "research", "shell", "python_exec", "file_controller",
     "screen_process", "send_message", "todo", "reminder",
-    "work_product", "business_ops",
+    "work_product", "business_ops", "mac_ops", "comms_draft", "data_ops",
+    "self_diagnose",
 }
 _STOP = {"the", "a", "an", "to", "of", "in", "on", "for", "and", "or",
          "my", "me", "please", "jarvis", "koro", "kore", "dao", "ta", "te"}

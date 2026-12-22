@@ -691,6 +691,7 @@ class JarvisLive:
         self._vstream_prev_hist = None                # last frame histogram
         self._vstream_fps:     float         = 1.0    # frames/sec target (scene-diff filtered); 23-bag: was 0.5, felt blind/slow
         self._interrupted          = False   # True while draining audio after user interrupt
+        self._interrupted_at       = 0.0     # voice fix: auto-expire (stuck flag = text-only replies)
         self._voice_interrupt_lock = threading.Lock()
         self._voice_interrupt_pending = False
         # Keep enough mic audio to include the start of a spoken interruption.
@@ -1075,6 +1076,7 @@ class JarvisLive:
         # 23-bag quiet rules: drop step-narration chatter ("search korechi",
         # "screen-e dekhte pacchi", premature "done") — speak only terminal
         # outcomes, approvals, or verified results.
+        _terminal = False
         try:
             from core.speech_gate import should_speak_progress as _ssp
             _low_i = (instruction or "").lower()
@@ -1088,6 +1090,22 @@ class JarvisLive:
             pass
         _key = (instruction or "").strip()[:300]
         if _now - _seen.get(_key, -999) < 25:
+            return
+        # Voice fix: injecting a client turn while the model is speaking
+        # interrupts its audio generation (reply shows as text, no sound).
+        # Never inject mid-speech: terminal outcomes retry after speech
+        # ends; anything else is dropped (quiet rules anyway).
+        with self._speaking_lock:
+            _speaking_now = self._is_speaking
+        _queue_busy = bool(getattr(self, "audio_in_queue", None)
+                           and not self.audio_in_queue.empty())
+        if _speaking_now or _queue_busy:
+            if _terminal:
+                threading.Timer(2.5, self.plugin_say,
+                                args=(instruction,)).start()
+            else:
+                self.ui.write_log(
+                    f"SYS: (quiet, speaking) {instruction[:100]}")
             return
         _seen[_key] = _now
         loop = getattr(self, "_loop", None)
@@ -1294,6 +1312,7 @@ class JarvisLive:
         Also stops any active browser auto-scroll immediately so yelling
         'break/stop' while JARVIS is speaking brakes scrolling in <50ms."""
         self._interrupted = True
+        self._interrupted_at = time.monotonic()
         try:
             from actions import _mac_chrome as _mc_int
             if _mc_int.is_auto_scrolling():
@@ -1705,11 +1724,14 @@ class JarvisLive:
                     self.ui.write_log(
                         f"SYS: BRAIN task #{task_id} planned "
                         f"({len(steps)} step(s)).")
-                    self.plugin_say(
-                        "Code is already executing the user's command: "
-                        f"{goal}. Do NOT ask what they want, do NOT "
-                        "narrate steps. Stay silent until the verified "
-                        "result, then one short line in their language.")
+                    # Voice fix: do NOT inject a "stay silent" client
+                    # turn here — at 1.2s grace it lands mid-reply and
+                    # kills the model's audio (text-only symptom).
+                    # Code executes; terminal outcome is spoken via
+                    # _worker_notify. Log only.
+                    self.ui.write_log(
+                        "SYS: BRAIN executing; voice stays live for "
+                        "the verified result.")
                 except Exception as _rx:
                     print(f"[Brain] reflex error: {_rx}")
                     self.ui.write_log(f"SYS: BRAIN reflex failed: {_rx}")
@@ -2727,6 +2749,16 @@ class JarvisLive:
                             agent_session.save_handle(self._resume_handle)
 
                     if response.data:
+                        # Voice fix (2026-12-23, text-only replies): a stuck
+                        # _interrupted discarded EVERY later reply's audio
+                        # while transcription still showed as text. The flag
+                        # only needs to drain the stale generation (~1.5s);
+                        # after that, audio is the new reply — play it.
+                        if self._interrupted and time.monotonic() - \
+                                getattr(self, "_interrupted_at", 0.0) > 1.5:
+                            self._interrupted = False
+                            print("[JARVIS] 🔊 interrupted flag expired — "
+                                  "playing new reply audio")
                         if self._interrupted:
                             pass  # discard: interrupted
                         else:
@@ -3180,8 +3212,27 @@ class JarvisLive:
 
                 try:
                     await asyncio.to_thread(stream.write, bytes(batch))
-                except (RuntimeError, asyncio.CancelledError):
-                    break   # executor shutting down — exit cleanly
+                except asyncio.CancelledError:
+                    break
+                except Exception as _we:
+                    # Voice fix: a dead output stream must not kill voice
+                    # for the whole session (text kept coming, no sound).
+                    # Reopen on the system default and keep playing.
+                    print(f"[JARVIS] ⚠️ Play write failed: {_we} — "
+                          "reopening default output")
+                    self.ui.write_log(
+                        "SYS: Speaker stream failed — reopened default "
+                        "output, voice restored.")
+                    try:
+                        stream.stop(); stream.close()
+                    except Exception:
+                        pass
+                    try:
+                        stream = _open_spk(None)
+                        await asyncio.to_thread(stream.write, bytes(batch))
+                    except Exception as _we2:
+                        print(f"[JARVIS] ❌ Play reopen failed: {_we2}")
+                        await asyncio.sleep(0.5)
         except Exception as e:
             print(f"[JARVIS] ❌ Play: {e}")
             raise

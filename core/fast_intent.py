@@ -588,6 +588,13 @@ def fast_plan(goal: str, tool_names: set[str] | None = None) -> list[dict] | Non
         g = repair_command(g)
         # Cross-profile tab transfer (2026-12-23): deterministic, brain
         # reflex runs it even if the Live model only talks.
+        # Own-judgment round: file/code ops + drafting workflows,
+        # deterministic brain-reflex (model mood cannot stall them).
+        from core.advance_own import parse_advance_own
+        _ao = parse_advance_own(g)
+        if _ao and (tool_names is None
+                    or _ao[0]["tool"] in tool_names):
+            return _ao
         from core.tab_transfer import parse_tab_transfer
         _tt = parse_tab_transfer(g)
         if _tt:
