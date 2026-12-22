@@ -1,0 +1,87 @@
+{
+  "speech_command_media": {
+    "pass": 180000,
+    "fail": 0,
+    "examples": []
+  },
+  "worker_verify": {
+    "pass": 216000,
+    "fail": 0,
+    "examples": []
+  },
+  "approval_negated_safe": {
+    "pass": 80000,
+    "fail": 0,
+    "examples": []
+  },
+  "compound_chains": {
+    "pass": 122880,
+    "fail": 0,
+    "examples": []
+  },
+  "currency_matrix": {
+    "pass": 60000,
+    "fail": 0,
+    "examples": []
+  },
+  "speech_narration_media": {
+    "pass": 120000,
+    "fail": 0,
+    "examples": []
+  },
+  "dom_hard": {
+    "pass": 180000,
+    "fail": 0,
+    "examples": []
+  },
+  "speech_own_echo": {
+    "pass": 60000,
+    "fail": 0,
+    "examples": []
+  },
+  "quiet_matrix": {
+    "pass": 156000,
+    "fail": 0,
+    "examples": []
+  },
+  "approval_gated": {
+    "pass": 80000,
+    "fail": 0,
+    "examples": []
+  },
+  "speech_stop": {
+    "pass": 24000,
+    "fail": 0,
+    "examples": []
+  },
+  "graph_invariants_adv": {
+    "pass": 48000,
+    "fail": 0,
+    "examples": []
+  },
+  "approval_type_hijack": {
+    "pass": 40000,
+    "fail": 0,
+    "examples": []
+  },
+  "display_identity_adv": {
+    "pass": 60000,
+    "fail": 0,
+    "examples": []
+  },
+  "youtube_chains": {
+    "pass": 34560,
+    "fail": 0,
+    "examples": []
+  },
+  "graph_failure_injection_adv": {
+    "pass": 6000,
+    "fail": 0,
+    "examples": []
+  },
+  "quiet_approval_spoken": {
+    "pass": 24000,
+    "fail": 0,
+    "examples": []
+  }
+}

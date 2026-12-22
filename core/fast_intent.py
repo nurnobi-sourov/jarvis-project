@@ -31,8 +31,8 @@ _FACT_WORDS = (
 )
 _INCOGNITO_WORDS = ("incognito", "ইনকগনিটো", "private window",
                     "private tab", "প্রাইভেট")
-_YOUTUBE_WORDS = ("youtube", "ইউটিউব", "ইউটিউবে")
-_PLAY_WORDS = ("play", "প্লে", "চালাও", "chalao", "chalaw", "দেখাও",
+_YOUTUBE_WORDS = ("youtube", "yutub", "youtub", "ইউটিউব", "ইউটিউবে")
+_PLAY_WORDS = ("play", "প্লে", "চালাও", "chalao", "chalaw", "chalu koro", "দেখাও",
                "dekhao", "শোনাও", "shonao")
 _SEARCH_WORDS = ("search", "সার্চ", "খুঁজ", "khuj", "খোঁজ")
 _OPEN_WORDS = ("open", "খোল", "খুল", "kholo", "khulo", "khul", "khule",
@@ -67,6 +67,12 @@ _SITE_URLS = {
     "linkedin": "https://www.linkedin.com",
     "reddit": "https://www.reddit.com",
     "twitter": "https://x.com",
+    "yutub": "https://www.youtube.com", "youtub": "https://www.youtube.com",
+    "facebok": "https://www.facebook.com", "fecbook": "https://www.facebook.com",
+    "chatgtp": "https://chatgpt.com", "gamil": "https://mail.google.com",
+    "instgram": "https://www.instagram.com",
+    "whats app": "https://web.whatsapp.com",
+    "githb": "https://github.com",
     "daraz": "https://www.daraz.com.bd",
     "amazon": "https://www.amazon.com",
 }
@@ -85,10 +91,10 @@ _FILLER = re.compile(
     r"\b(jarvis|please|plz|koro|kor|koren|dao|de|daw|koto|ki|ke|e|te|"
     r"ta|ti|ekta|ekhon|ajke|ajker|current|today|now|search|khujo|khuj|"
     r"dekho|dekhao|bolo|bol|janaw|janao|open|kholo|khulo|khule|play|chalao|"
-    r"youtube|video|videos|latest|popular|prothom|first|shesh|er|profile)\b|"
+    r"youtube|yutub|video|videos|latest|popular|prothom|first|shesh|er|profile|kore|khule|chalaw|chalao|ta|search)\b|"
     r"(জারভিস|প্লিজ|করো|কর|দাও|কত|কি|কে|তে|টা|একটা|এখন|আজকে|আজকের|"
     r"সার্চ|খুঁজো|খুঁজ|দেখো|দেখাও|বলো|জানাও|খোলো|খুলো|খুলে|প্লে|চালাও|"
-    r"ইউটিউব|ইউটিউবে|ভিডিও|এর|র|লিখে|দিয়ে|সর্বশেষ|প্রথম)",
+    r"ইউটিউব|ইউটিউবে|ভিডিও|এর|র|ে|লিখে|দিয়ে|সর্বশেষ|প্রথম|জনপ্রিয়)",
     re.IGNORECASE,
 )
 
@@ -120,6 +126,7 @@ class _Plan:
         self.profile: str | None = None
         self.site: str | None = None  # current site name (context)
         self.last_typed: str = ""
+        self.last_query: str = ""
 
     def add(self, verb, tool, args, verify=None):
         if not self.have(tool):
@@ -170,7 +177,17 @@ def _extract_type(clause: str, low: str):
     """Return (text, send) if clause is a typing instruction, else None."""
     if not any(w in low for w in _TYPE_WORDS):
         return None
-    send = any(w in low for w in _SEND_WORDS)
+    # Send intent only counts AFTER the type verb: a message that itself
+    # contains "pathao" ("price list pathao likho") is not a send order.
+    _vm = re.search(r"(?:likho|likhe|লিখো|লিখে|লেখো|type|write)",
+                    low)
+    _tail = low[_vm.end():] if _vm else low
+    if _vm and _vm.group(0) in ("type", "write"):
+        send = any(w in _tail for w in
+                   ("send koro", "send kore dao", "press enter",
+                    "enter dao"))
+    else:
+        send = any(w in _tail for w in _SEND_WORDS)
     text = ""
     # Quoted text wins: likho "hello world" / "hello" likho
     m = re.search(r"[\"'“](.+?)[\"'”]", clause)
@@ -179,7 +196,7 @@ def _extract_type(clause: str, low: str):
     else:
         # "<text> likho/likhe send koro" — text before the type verb.
         m = re.match(
-            r"^(.*?)\s+(?:likho|likhe|লিখো|লিখে|লেখো)\b(.*)$",
+            r"^(.*?)\s+(?:likho|likhe|লিখো|লিখে|লেখো)(?:\s|$)(.*)$",
             clause, re.IGNORECASE)
         if m and m.group(1).strip():
             text = m.group(1).strip()
@@ -194,16 +211,21 @@ def _extract_type(clause: str, low: str):
     if not text:
         return None
     # Strip routing words that are not part of the message.
-    for _ in range(3):  # "khule chatgpt te hello" -> "hello"
-        text = re.sub(r"^(?:ekhane|here|khule|kholo|khulo|open|incognito|"
-                      r"chatgpt\s*(?:te|e)|chat gpt\s*(?:te|e)|"
-                      r"gemini\s*(?:te|e)|whatsapp\s*(?:e|te)|"
-                      r"messenger\s*(?:e|te)|facebook\s*(?:e|te)|"
-                      r"youtube\s*(?:e|te)|gmail\s*(?:e|te))\s+",
-                      "", text, flags=re.IGNORECASE)
-    for w in _SEND_WORDS:
-        text = re.sub(re.escape(w) + r"\s*$", "", text,
-                      flags=re.IGNORECASE).strip(" ,")
+    _sites = "|".join(re.escape(k) for k in
+                      sorted(_SITE_URLS, key=len, reverse=True))
+    for _ in range(8):  # "jarvis khule chatgpt te hello" -> "hello"
+        text = re.sub(
+            r"^(?:jarvis|please|plz|ekhon|ekhane|here|khule|kholo|khulo|"
+            r"open|incognito|খুলে|খোলো|খুলো|"
+            r"(?:" + _sites + r")\s+(?:খুলে|খোলো|khule|kholo|open|te|e|a|তে|এ))\s+",
+            "", text, flags=re.IGNORECASE)
+    if send:
+        for w in ("send koro", "send kore dao", "press enter",
+                  "enter dao", "pathiye dao", "সেন্ড করো", "পাঠিয়ে দাও"):
+            if text.lower().endswith(w):
+                text = text[: -len(w)].strip(" ,")
+    # NOTE: do not strip send words from the message body itself
+    # ("price list pathao likhe send koro" types the whole message).
     text = text.strip(" \"'“”")
     if not text or text.lower() in ("likho", "type", "write"):
         return None
@@ -217,11 +239,23 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
         return
     low = g.lower()
 
+    # Chrome profile context: "profile trial ai te ..." prefix form.
+    m0 = re.search(r"^profile\s+([a-z0-9][a-z0-9 ._-]{0,28}?)\s+(?:e|te|a)\b",
+                   low)
+    if m0:
+        plan.profile = m0.group(1).strip()
+        g = g[m0.end():].strip(" ,")
+        low = g.lower()
+        if not g:
+            return
     # Chrome profile context: "trial ai profile e ..." (not a site name).
     m = re.search(r"([a-z0-9][a-z0-9 ._-]{0,28}?)\s+profile\s*(?:e|te|a|এ|তে)?\b",
                   low)
     if m and m.group(1).strip() not in _SITE_URLS:
-        plan.profile = m.group(1).strip()
+        _prof = m.group(1).strip()
+        for _ in range(4):
+            _prof = re.sub(r"^(jarvis|please|plz|ekhon)\s+", "", _prof)
+        plan.profile = _prof
         g = (g[:m.start()] + " " + g[m.end():]).strip(" ,")
         low = g.lower()
         if not g:
@@ -252,7 +286,7 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
         # "chatgpt khule ..."), not when it is part of the message text
         # ("hello chatgpt likho" types into the current page).
         dest = site and re.search(
-            re.escape(site) + r"\s*(?:te|e|a|তে|এ|kholo|khule|open)\b", low)
+            re.escape(site) + r"\s*(?:te|e|a|তে|এ|kholo|khule|open|খুলে|খোলো|খুলো)(?:\s|$)", low)
         if dest and plan.site != site:
             plan.navigate(f"open {site}", _SITE_URLS[site], site=site)
         else:
@@ -301,6 +335,7 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
                          verify={"kind": "url_contains",
                                  "text": "youtube.com"})
                 plan.site = "youtube"
+                plan.last_query = query
             else:
                 plan.flush_incognito()
             cargs = {"action": "click_video", "index": 1,
@@ -324,6 +359,7 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
                      verify={"kind": "url_contains",
                              "text": "youtube.com"})
             plan.site = "youtube"
+            plan.last_query = query
             return
         plan.navigate("open YouTube", _SITE_URLS["youtube"],
                       site="youtube")
@@ -332,10 +368,35 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
     # Play the visible/first video (already on a results/channel page).
     if any(w in low for w in _PLAY_WORDS) and (
             "video" in low or "ভিডিও" in low) and len(g) < 60:
+        _q = _clean_query(g)
+        if _q and _q.lower() not in ("video",):
+            args = {"action": "search", "engine": "youtube",
+                    "query": _q, "browser": "chrome"}
+            if plan.profile:
+                args["profile"] = plan.profile
+            if plan.incognito:
+                args["incognito"] = True
+                plan.incognito = False
+            plan.add("search YouTube", "browser_control", args,
+                     verify={"kind": "url_contains",
+                             "text": "youtube.com"})
+            plan.site = "youtube"
+            plan.last_query = _q
+            _sort = ("popular" if "popular" in low else
+                     "latest" if "latest" in low else None)
+            cargs = {"action": "click_video", "index": 1,
+                     "text": _q, "browser": "chrome"}
+            if _sort:
+                cargs["sort"] = _sort
+            plan.add("play video", "browser_control", cargs,
+                     verify={"kind": "url_contains", "text": "/watch"})
+            return
         plan.flush_incognito()
         sort = ("popular" if "popular" in low else
                 "latest" if "latest" in low else None)
         cargs = {"action": "click_video", "index": 1, "browser": "chrome"}
+        if plan.last_query:
+            cargs["text"] = plan.last_query
         if sort:
             cargs["sort"] = sort
         plan.add("play video", "browser_control", cargs,
@@ -392,6 +453,7 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
             plan.add("search YouTube", "browser_control", args,
                      verify={"kind": "url_contains", "text": "youtube.com"})
             plan.site = "youtube"
+            plan.last_query = query
             plan.add("play video", "browser_control",
                      {"action": "click_video", "index": 1,
                       "text": query, "browser": "chrome"},
@@ -489,6 +551,12 @@ def fast_plan(goal: str, tool_names: set[str] | None = None) -> list[dict] | Non
     """
     g = (goal or "").strip()
     if not g or len(g) > 400:
+        return None
+    # Negated gated actions ("send koro na", "publish koro na") belong to
+    # the planner/orchestrator — a fast plan must never press Enter here.
+    if re.search(r"\b(send|pathao|publish|post|delete|payment)\b"
+                 r"[^.]{0,24}\bna\b|পাঠাও\s*না|সেন্ড\s*করো\s*না",
+                 g.lower()):
         return None
     # Conditional goals belong to the LLM planner.
     if re.search(r"\b(if|jodi|যদি)\b", g.lower()):

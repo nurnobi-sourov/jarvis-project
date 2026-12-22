@@ -49,7 +49,7 @@ COMMAND_PATTERNS = [
 
 # Second-person / direct-address markers (Banglish + Bengali).
 ADDRESS_PATTERNS = [
-    r"\b(tumi|tumi ki|apni|tumar|tomar|apnar|kemon acho|ki obostha|"
+    r"\b(tumi|tumi ki|apni|tumar|tomar|apnar|kemon acho|ki obostha|chup thako|shunte paccho|kotha shuno|"
     r"ke avasta|ka avasta|hello jarvis|hey jarvis|hi jarvis)\b",
     r"(তুমি|আপনি|তোমার|আপনার|কেমন আছো|কি অবস্থা|কী অবস্থা)",
 ]
@@ -65,7 +65,7 @@ QUESTION_PATTERNS = [
 # hooks, no command. English narration with these shapes while media plays
 # is almost never the user commanding Jarvis.
 BACKGROUND_PATTERNS = [
-    r"\b(subscribe|like and|comment below|in this video|welcome back|"
+    r"\b(subscribe|like and|comment below|in this video|welcome back|subscribe kore dao|like diye dao|bell icon|chap dao|"
     r"let'?s go|oh my god|no way|look at this|check this out|"
     r"last to leave|wins? \$|million dollars|challenge|day \d+|"
     r"above \d+ iq|high iq|understands you|isolating)\b",
@@ -102,7 +102,15 @@ def _any(patterns, t) -> bool:
 
 
 def is_stop_command(text: str) -> bool:
-    return _any(STOP_PATTERNS, _norm(text))
+    t = _norm(text)
+    # Negated stop is not a stop: "don't stop watching", "stop koro na".
+    if re.search(r"\b(don'?t|do not|never)\s+(stop|pause)\b", t):
+        return False
+    if re.search(r"\b(stop|pause|thamo|bondho)\b[^.]{0,16}\bna\b", t):
+        return False
+    if re.search(r"\bthamo\b", t):
+        return True
+    return _any(STOP_PATTERNS, t)
 
 
 def has_wake_word(text: str) -> bool:
@@ -145,9 +153,15 @@ def classify(text: str, *, media_playing: bool = False,
     bengali = bool(re.search(r"[\u0980-\u09ff]", t))
     banglish = bool(re.search(
         r"\b(koro|kholo|chalao|kemon|acho|obostha|ekta|amar|tumi|"
-        r"profile|video ta|sound ta)\b", t))
+        r"profile|video ta|sound ta|chup|thako|shunte|paccho|shuno)\b", t))
 
     if media_playing:
+        # Video CTA ("subscribe kore dao") is the video talking, even
+        # though it contains command verbs — unless wake word (above).
+        if re.search(r"\b(subscribe kore|like diye|bell icon|chap dao|"
+                     r"comment below|subscribe now)\b", t):
+            return {"addressed": False, "confidence": 0.9,
+                    "reason": "video_cta"}
         # Video is playing: narration shapes win unless a real command.
         if has_bg and not has_cmd:
             return {"addressed": False, "confidence": 0.93,
@@ -219,6 +233,9 @@ def should_speak_progress(text: str, *, verified: bool = False,
     if approval or terminal:
         return True
     t = _norm(text)
+    # Approval requests must always be spoken, flag or not.
+    if re.search(r"\bapproval\b", t):
+        return True
     if _PROGRESS_CHATTER.search(t):
         return False
     if is_done_claim(t) and not verified:

@@ -24,7 +24,7 @@ _COMPOUND_MARKERS = (
     "khule ", "খুলে", "search kore", "সার্চ করে", "likhe send",
     "লিখে সেন্ড", "likhe pathao", "profile e", "প্রোফাইলে",
 )
-_BROWSER_VERBS = ("kholo", "khulo", "খোলো", "খুলো", "open", "chalao",
+_BROWSER_VERBS = ("kholo", "khulo", "খোলো", "খুলো", "open", "chalao", "chalaw",
                   "চালাও", "play", "scroll", "স্ক্রল", "search", "সার্চ",
                   "likho", "likhe", "লিখো", "লিখে", "type", "click", "ক্লিক",
                   "jao", "যাও", "send", "pathao", "পাঠাও", "incognito",
@@ -71,12 +71,19 @@ def route(goal: str) -> str:
     # Known-site open/go MUST go through agent fast-plan (22-bag: "ChatGPT-te
     # jao" -> incognito Ads login wall). Deterministic direct URL, normal
     # logged-in profile, no incognito unless explicitly asked.
-    _known = ("youtube", "facebook", "chatgpt", "gmail", "google drive",
+    _known = ("youtube", "yutub", "facebook", "facebok", "chatgpt",
+              "chatgtp", "gmail", "gamil", "google drive",
               "instagram", "whatsapp", "github", "linkedin", "twitter",
               "ইউটিউব", "ফেসবুক", "চ্যাটজিপিটি", "জিমেইল")
     if any(w in low for w in _known) and any(
             w in low for w in ("kholo", "khulo", "open", "jao", "যাও",
-                               "খোলো", "খুলো", "chol", "visit", "profile")):
+                               "খোলো", "খুলো", "chol", "visit", "profile",
+                               "chalao", "chalaw", "চালাও", "search",
+                               "সার্চ")):
+        return "agent"
+    # "<name> er video chalaw" is a search+play job, not conversation.
+    if ("video" in low or "ভিডিও" in low) and any(
+            w in low for w in ("chalao", "chalaw", "চালাও", "play")):
         return "agent"
     verbs = sum(1 for w in _BROWSER_VERBS if w in low)
     if any(w in low for w in _COMPOUND_MARKERS) and verbs >= 1:

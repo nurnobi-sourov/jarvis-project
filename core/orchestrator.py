@@ -45,8 +45,24 @@ _APPROVAL_PATTERNS = (
 
 
 def approval_needed(goal: str) -> str | None:
-    """Return the approval reason if the goal contains a gated action."""
+    """Return the approval reason if the goal contains a gated action.
+
+    Negated actions ("publish koro na", "send koro na", "delete koro na")
+    and how/where questions about a gated thing ("delete button kothay",
+    "password change korar niyom") are NOT gated actions — advanced-test
+    round found these false positives (70k cases)."""
     low = (goal or "").lower()
+    # Strip negated gated clauses before matching.
+    low = re.sub(r"\b(publish|post|send|pathao|delete|payment|pay|live|"
+                 r"message|email|outreach)\b[^.,;]{0,30}?\bna\b",
+                 " ", low)
+    low = re.sub(r"(পাবলিশ|পাঠাও|মুছে|সেন্ড)[^।.,;]{0,20}?না\b", " ", low)
+    # How/where questions about UI/password rules are information asks.
+    if re.search(r"\b(kothay|niyam|niyom|ki kore|kivabe|how|where)\b",
+                 low) and not re.search(
+                     r"\b(koro|kor|dao|pathao|send|publish|delete koro)\b",
+                     re.sub(r"\b(delete|publish|send) button\b", " ", low)):
+        return None
     for pat, reason in _APPROVAL_PATTERNS:
         if re.search(pat, low):
             return reason
@@ -83,6 +99,15 @@ def classify_goal(goal: str) -> str:
     low = (goal or "").lower()
     if not low.strip():
         return "simple"
+    # Typing a phrase INTO a chat site is a browser job, not a business
+    # goal, even if the message text says "business plan banaw".
+    if re.search(r"(chatgpt|chat gpt|gemini|whatsapp|messenger|"
+                 r"চ্যাটজিপিটি)[^.]{0,60}(likhe|likho|type|write|লিখে|লিখো)",
+                 low):
+        return "compound_browser"
+    # An explicit campaign ask is a campaign, even for an agency.
+    if "campaign" in low or "ক্যাম্পেইন" in low:
+        return "campaign"
     # Outreach inside a business ask stays business (broader graph).
     if any(w in low for w in _KIND_PATTERNS[0][1]):
         return "business"
