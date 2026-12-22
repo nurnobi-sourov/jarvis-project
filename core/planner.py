@@ -51,9 +51,17 @@ Rules:
      outcome is self-evident (e.g. closing a tab), omit verify.
   7. If the goal is a single request that fits one tool call, return a
      one-step plan — that is still a valid plan.
-  8. If the goal is genuinely impossible with the given tools, return a plan
-     with a single step using tool \"speak\" and args {{\"text\": \"<honest
-     explanation>\"}}. (The worker treats speak as a no-op that just logs.)
+  8. NEVER give up on the first reading. If no single tool obviously fits,
+     think like an operator: search/research for how it is done, inspect the
+     current state first (browser get_state, screen, files), break the goal
+     into smaller steps, or use a general tool (browser_autopilot,
+     computer_control, shell, python_exec, web_search, research) to find a
+     way. A missing dedicated tool is NOT impossibility.
+     Only if the goal truly cannot be done with any tool or combination —
+     it needs a secret/password/payment only the user can give, a physical
+     action, or something outside this machine — return a single \"speak\"
+     step naming exactly that blocker and what you would need. (The worker
+     treats speak as a no-op that just logs.)
 
 VERIFIER SPEC (optional per step):
   {{\"kind\": \"result_contains\", \"text\": \"<substring\">}}
@@ -70,6 +78,53 @@ Return ONLY a JSON object of the form:
   {{\"plan\": [ {{step}}, {{step}}, ... ]}}
 No prose. No markdown fences. No commentary.
 """
+
+
+# Always offered to the planner, whatever the goal wording: the general
+# tools that let it find a way when no dedicated tool fits.
+_CORE_TOOLS = {
+    "browser_control", "browser_autopilot", "computer_control", "open_app",
+    "web_search", "research", "shell", "python_exec", "file_controller",
+    "screen_process", "send_message", "todo", "reminder",
+}
+_STOP = {"the", "a", "an", "to", "of", "in", "on", "for", "and", "or",
+         "my", "me", "please", "jarvis", "koro", "kore", "dao", "ta", "te"}
+
+
+def _select_declarations(declarations, goal: str, limit: int = 34):
+    """Keep the catalogue the planner must read small and relevant.
+
+    Sending every tool (~70, with descriptions) on every plan/replan is
+    slow and makes routing worse. Score by goal-word overlap, always keep
+    the general-purpose core tools, cap the list. Short/vague goals keep
+    everything rather than risk hiding the one tool that fits.
+    """
+    decls = list(declarations or ())
+    words = {w.strip(".,!?").lower() for w in str(goal or "").split()}
+    words = {w for w in words if len(w) > 2 and w not in _STOP}
+    if len(decls) <= limit or len(words) < 2:
+        return decls
+    def name_of(d):
+        return d.get("name") if isinstance(d, dict) else getattr(d, "name", "")
+    def score(d):
+        name = str(name_of(d) or "")
+        desc = d.get("description") if isinstance(d, dict) else getattr(d, "description", "")
+        hay = (name.replace("_", " ") + " " + str(desc or "")).lower()
+        return sum(3 if w in name else 1 for w in words if w in hay)
+    ranked = sorted(decls, key=score, reverse=True)
+    keep, seen = [], set()
+    for d in ranked:
+        n = name_of(d)
+        if n in _CORE_TOOLS or score(d) > 0:
+            if n not in seen:
+                keep.append(d); seen.add(n)
+        if len(keep) >= limit:
+            break
+    for d in decls:  # core tools even if they scored zero / ranked low
+        n = name_of(d)
+        if n in _CORE_TOOLS and n not in seen:
+            keep.append(d); seen.add(n)
+    return keep or decls
 
 
 def _describe_catalogue(declarations: Iterable[dict | Any]) -> str:
@@ -95,7 +150,7 @@ def _describe_catalogue(declarations: Iterable[dict | Any]) -> str:
             continue
         desc = " ".join(str(desc).split())
         arg_tag = f" [args: {arg_keys}]" if arg_keys else ""
-        lines.append(f"- {name}{arg_tag}: {desc[:180]}")
+        lines.append(f"- {name}{arg_tag}: {desc[:110]}")
     return "\n".join(lines)
 
 
@@ -146,6 +201,12 @@ def _validate(plan: dict, tool_names: set[str]) -> list[dict]:
                 raise PlanError(f"step {sid} depends on later/self id {d}")
             if int(d) not in seen_ids:
                 raise PlanError(f"step {sid} depends on unknown id {d}")
+        try:
+            timeout_s = int(step.get("timeout_s") or 0) or None
+        except Exception:
+            timeout_s = None
+        if timeout_s is not None:
+            timeout_s = max(10, min(900, timeout_s))
         cleaned.append({
             "id":     sid,
             "verb":   str(step.get("verb", f"step {sid}"))[:80],
@@ -153,6 +214,7 @@ def _validate(plan: dict, tool_names: set[str]) -> list[dict]:
             "args":   dict(step.get("args") or {}),
             "deps":   [int(d) for d in deps],
             "verify": step.get("verify"),
+            "timeout_s": timeout_s,
         })
     return cleaned
 
@@ -172,7 +234,7 @@ def plan_goal(goal: str,
             tool_names.add(n)
 
     system = _SYSTEM_PROMPT.format(max_steps=_MAX_STEPS)
-    catalogue = _describe_catalogue(declarations)
+    catalogue = _describe_catalogue(_select_declarations(declarations, goal))
     browser_ctx = _live_browser_context()
     user = (
         f"TOOL CATALOGUE:\n{catalogue}\n\n"
@@ -186,7 +248,7 @@ def plan_goal(goal: str,
 
     # Short, cheap. Timeout bounded so the voice loop never stalls.
     raw = _gem.as_json(
-        [system, user], tier=_gem.SMART, timeout_ms=30_000, default=None,
+        [system, user], tier=_gem.SMART, timeout_ms=20_000, default=None,
     )
     if raw is None:
         raise PlanError("planner returned nothing")
@@ -207,6 +269,7 @@ def commit_plan(goal: str, steps: list[dict]) -> int:
             args=s["args"],
             deps=[id_map[d] for d in s["deps"]],
             verify=s["verify"],
+            timeout_s=s.get("timeout_s"),
         )
         id_map[s["id"]] = row_id
     _tasks.set_task_status(task_id, "planned")
@@ -231,8 +294,13 @@ Rules:
   2. If the failed step is retryable with a different approach (different
      tool, different args, different sequence), include that approach.
   3. If the failed step was non-essential, you may skip it and continue.
-  4. If the goal is genuinely unreachable now, return a one-step plan using
-     tool "speak" with an honest explanation of what could not be done.
+  4. Do not give up because one approach failed. Try a genuinely different
+     route first: another tool, inspecting state before acting, searching
+     for how it is done, or a general tool (browser_autopilot,
+     computer_control, shell, python_exec, web_search, research). Only if
+     every route is truly blocked (needs a secret/payment only the user can
+     give, a physical action, or something outside this machine) return a
+     one-step "speak" plan naming that exact blocker.
   5. Every step must use a tool from the TOOL CATALOGUE. Same JSON shape as
      the forward planner: {{"id": int, "verb": str, "tool": str, "args": {{}},
      "deps": [ids], "verify": {{...}}|null}}. Dependencies reference only
@@ -271,7 +339,8 @@ def replan_from(task_id: int,
             tool_names.add(n)
 
     system = _REPLAN_SYSTEM.format(max_steps=_MAX_STEPS)
-    catalogue = _describe_catalogue(declarations)
+    catalogue = _describe_catalogue(
+        _select_declarations(declarations, f"{goal} {failure_reason}"))
     done_desc = "\n".join(
         f"- [{s.get('verb','?')}] tool={s.get('tool','?')} result={str(s.get('result',''))[:200]}"
         for s in done_steps
@@ -307,7 +376,7 @@ def replan_from(task_id: int,
         log(f"[Replanner] task {task_id}: re-plan after '{failed_step.get('verb','?')}'")
 
     raw = _gem.as_json(
-        [system, user], tier=_gem.SMART, timeout_ms=30_000, default=None,
+        [system, user], tier=_gem.SMART, timeout_ms=20_000, default=None,
     )
     if raw is None:
         raise PlanError("replanner returned nothing")
@@ -336,6 +405,7 @@ def commit_replan(task_id: int, new_steps: list[dict]) -> list[int]:
             args=s["args"],
             deps=[id_map[d] for d in s["deps"]],
             verify=s["verify"],
+            timeout_s=s.get("timeout_s"),
         )
         id_map[s["id"]] = row_id
         row_ids.append(row_id)

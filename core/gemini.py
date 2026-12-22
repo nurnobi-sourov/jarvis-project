@@ -510,15 +510,24 @@ def call(contents, tier: str = FAST, config=None,
 
     cl = None
     tried = [m for m in ladder if not _cooling(m)] or list(ladder)
+    # Total wall-clock budget across the whole ladder. Without it, a bad
+    # day meant timeout_ms *per rung* — a 20s planner call could stall
+    # for minutes walking nine models. Fast failures (quota) still fall
+    # through instantly; only hanging rungs are cut off.
+    deadline = time.monotonic() + (timeout_ms / 1000.0) + 15.0
     for model in tried:
+        remaining_ms = int((deadline - time.monotonic()) * 1000)
+        if remaining_ms < 2000:
+            print("[Gemini] ladder budget exhausted — giving up this call")
+            break
+        attempt_ms = max(MIN_TIMEOUT_MS, min(int(timeout_ms), remaining_ms))
         try:
             if model == LIVE:
-                reply = _live_call(contents, config, timeout_ms, resolved_key)
+                reply = _live_call(contents, config, attempt_ms, resolved_key)
                 if reply is not None:
                     return reply
                 raise RuntimeError("the Live turn came back empty")
-            if cl is None:
-                cl = client(timeout_ms=timeout_ms, key=resolved_key)
+            cl = client(timeout_ms=attempt_ms, key=resolved_key)
             kwargs = {"model": model, "contents": contents}
             if config is not None:
                 kwargs["config"] = config

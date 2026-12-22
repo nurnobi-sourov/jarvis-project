@@ -164,6 +164,12 @@ class _AgentCursorOverlay(QWidget):
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self._hide_cursor)
+        # While an action is running, follow the real OS pointer so the
+        # JARVIS cursor is a live preview of where work is happening, even
+        # for browser/CDP actions that never call move_to().
+        self._follow_timer = QTimer(self)
+        self._follow_timer.setInterval(50)
+        self._follow_timer.timeout.connect(self._follow_os_cursor)
 
     def request_move(self, x: float, y: float, duration: float,
                      start: tuple[float, float] | None = None) -> None:
@@ -176,8 +182,49 @@ class _AgentCursorOverlay(QWidget):
         self._agent_active = bool(active)
         if self._agent_active:
             self._hide_timer.stop()
-        elif self.isVisible():
-            self._hide_timer.start(250)
+            # Show immediately at the real pointer. Previously activity
+            # alone never showed the overlay — only move_to() did — so
+            # browser/autopilot work (which never calls move_to) ran with
+            # no visible JARVIS cursor at all.
+            if not self.isVisible():
+                os_pos = QCursor.pos()
+                self._pos = QPointF(os_pos.x() - self._desktop.x(),
+                                    os_pos.y() - self._desktop.y())
+                self._target = QPointF(self._pos)
+                self.show()
+                if not self._enable_native_click_through():
+                    self._agent_active = False
+                    self._hide_cursor()
+                    return
+                if _OS == "Darwin" and self._native_window is not None:
+                    try:
+                        self._native_window.orderFrontRegardless()
+                    except Exception:
+                        pass
+                else:
+                    self.raise_()
+                self.update()
+            self._follow_timer.start()
+        else:
+            self._follow_timer.stop()
+            if self.isVisible():
+                # Linger briefly so the user sees where the action ended.
+                self._hide_timer.start(700)
+
+    def _follow_os_cursor(self) -> None:
+        if not self._agent_active or not self.isVisible():
+            return
+        if self._frame_timer.isActive():
+            return  # an explicit move_to() animation owns the position
+        os_pos = QCursor.pos()
+        pos = QPointF(os_pos.x() - self._desktop.x(),
+                      os_pos.y() - self._desktop.y())
+        if abs(pos.x() - self._pos.x()) < 2 and abs(pos.y() - self._pos.y()) < 2:
+            return
+        old = self._cursor_rect(self._pos)
+        self._pos = pos
+        self._target = QPointF(pos)
+        self.update(old.united(self._cursor_rect(self._pos)))
 
     def _enable_native_click_through(self) -> bool:
         """Make the macOS overlay ignore real OS mouse events.
@@ -264,7 +311,8 @@ class _AgentCursorOverlay(QWidget):
                     start: tuple[float, float] | None) -> None:
         was_visible = self.isVisible()
         if not was_visible:
-            self._hide_native_cursor()
+            # Keep the user's own cursor visible: the JARVIS cursor is a
+            # separate, labelled cursor next to it, not a replacement.
             self.show()
         if not self._enable_native_click_through():
             self._hide_cursor()

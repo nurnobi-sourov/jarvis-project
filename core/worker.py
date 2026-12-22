@@ -222,7 +222,7 @@ class TaskWorker:
                     _journal.write("step_done", step_id=sid, verb=verb,
                                    tool=tool, result=text, repairs=repairs)
                     return
-                timeout_s = step.get("timeout_s")
+                timeout_s = step.get("timeout_s") or _default_timeout_s(tool)
                 try:
                     if timeout_s and float(timeout_s) > 0:
                         result = await asyncio.wait_for(
@@ -499,6 +499,52 @@ class TaskWorker:
             print(f"[Worker] notify enqueue failed: {e}")
 
 
+# Generous per-tool ceilings so a hung handler cannot stall a task forever
+# (planner steps historically carried no timeout at all). Long jobs get
+# long ceilings; everything else still gets minutes, not seconds.
+_LONG_TOOLS = {"browser_autopilot", "research", "downloader", "dev_agent",
+               "browser_control", "market_research", "report_gen"}
+
+
+def _default_timeout_s(tool: str) -> float:
+    return 900.0 if tool in _LONG_TOOLS else 300.0
+
+
+_FAILURE_PREFIXES = (
+    "error", "failed", "failure", "timeout", "timed out", "not found",
+    "could not", "cannot", "can't", "unable to", "no such", "permission denied",
+)
+
+
+def _looks_failed(result: Any) -> str:
+    """Return a reason if a tool result plainly reports failure, else ''.
+
+    Handlers return error *strings* instead of raising (action_loader.run
+    catches exceptions), so without this check a failed step with no
+    verifier was marked done and neither repair nor replan ever ran.
+    Patterns are anchored/conservative so content that merely mentions
+    errors (a search result, a log file) is not misread as failure.
+    """
+    text = str(result or "").strip()
+    if not text:
+        return "empty result"
+    low = text.lower()
+    head = low[:120]
+    if head.startswith("tool '") and "failed" in head:
+        return text[:160]
+    if "is not available" in head or "(did not" in low[:200]:
+        return text[:160]
+    if "element not found" in head:
+        return text[:160]
+    if low.startswith(_FAILURE_PREFIXES):
+        return text[:160]
+    import re as _re
+    m = _re.match(r"exit=(-?\d+)", low)
+    if m and m.group(1) != "0":
+        return f"exit={m.group(1)}"
+    return ""
+
+
 def _verify(spec: dict | None, result: Any, tool: str, args: dict,
             pre_url: str | None = None) -> tuple[bool, str]:
     """Check a step's declared verifier against its result. Returns (ok, why).
@@ -512,6 +558,9 @@ def _verify(spec: dict | None, result: Any, tool: str, args: dict,
       page_contains     — current page body text contains text
       file_exists       — a filesystem path exists (and non_empty when set)
     """
+    failed = _looks_failed(result)
+    if failed:
+        return False, f"tool reported failure: {failed}"
     if not spec:
         return True, ""
     kind = str(spec.get("kind", "")).lower()

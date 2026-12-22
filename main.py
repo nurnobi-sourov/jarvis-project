@@ -257,19 +257,18 @@ def _describe_tools(declarations) -> str:
     is told it can do. Adding a plugin extends this by itself, and removing one
     stops the model from claiming an ability it no longer has.
     """
-    lines = []
+    # Names only. Every declaration already carries its full description
+    # to the model; repeating ~70 descriptions here doubled that part of
+    # the system prompt on every Live connect for no extra information.
+    names = []
     for d in declarations or ():
         try:
             name = d.get("name") if isinstance(d, dict) else getattr(d, "name", None)
-            desc = (d.get("description") if isinstance(d, dict)
-                    else getattr(d, "description", "")) or ""
         except Exception:
             continue
-        if not name:
-            continue
-        desc = " ".join(str(desc).split())
-        lines.append(f"- {name}: {desc[:150]}" if desc else f"- {name}")
-    return "\n".join(lines)
+        if name and name not in names:
+            names.append(name)
+    return ", ".join(names)
 
 
 def _describe_limits(has_vision: bool, has_mic: bool) -> str:

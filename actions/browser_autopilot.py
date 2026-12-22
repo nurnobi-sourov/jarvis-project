@@ -35,6 +35,7 @@ from typing import Any
 from actions import _mac_chrome as _mc
 from core import gemini as _gem
 from core.agent_cursor import track_activity as _track_cursor_activity
+from core.agent_cursor import move_to as _agent_cursor_move_to
 
 _STOP_LOCK = threading.Lock()
 _STOP_EVENT: threading.Event | None = None
@@ -623,6 +624,7 @@ def _type_dom_idx(browser: str, idx: int, text: str,
             px = int(rect.get("sx", 0)) + int(rect.get("x", 0))
             py = int(rect.get("sy", 0)) + chrome_h + int(rect.get("y", 0))
             if px > 2 and py > 2:
+                _agent_cursor_move_to(px, py, duration=0.12)
                 import pyautogui
                 pyautogui.click(px, py)
                 time.sleep(0.14)
@@ -932,7 +934,7 @@ def _action_signature(act: str, decision: dict) -> str:
 def run_autopilot(
     goal: str,
     browser: str = "chrome",
-    max_steps: int = 18,
+    max_steps: int = 36,
     player: Any = None,
     speak: Any = None,
     _stop_ev: threading.Event | None = None,
@@ -987,7 +989,7 @@ def run_autopilot(
 
     history: list[str] = []
     checklist: list[dict] = []
-    steps_limit = max(1, min(28, int(max_steps or 18)))
+    steps_limit = max(1, min(60, int(max_steps or 36)))
     final_msg = ""
     last_sig = ""
     last_url = ""
@@ -1297,7 +1299,7 @@ def run_autopilot(
 def start_autopilot(
     goal: str,
     browser: str = "chrome",
-    max_steps: int = 18,
+    max_steps: int = 36,
     player: Any = None,
     speak: Any = None,
     restart: bool = False,
@@ -1389,7 +1391,7 @@ def browser_autopilot(
         return start_autopilot(
             goal=instr,
             browser=str(p.get("browser") or "chrome"),
-            max_steps=int(p.get("max_steps") or 18),
+            max_steps=int(p.get("max_steps") or 36),
             player=player,
             speak=speak,
         )
@@ -1399,14 +1401,14 @@ def browser_autopilot(
             return run_autopilot(
                 goal=goal,
                 browser=str(p.get("browser") or "chrome"),
-                max_steps=int(p.get("max_steps") or 18),
+                max_steps=int(p.get("max_steps") or 36),
                 player=player,
                 speak=None,
             )
         return start_autopilot(
             goal=goal,
             browser=str(p.get("browser") or "chrome"),
-            max_steps=int(p.get("max_steps") or 18),
+            max_steps=int(p.get("max_steps") or 36),
             player=player,
             speak=speak,
             restart=bool(p.get("restart", False)),
@@ -1452,7 +1454,7 @@ TOOL = {
             },
             "max_steps": {
                 "type": "INTEGER",
-                "description": "Max UI steps (default: 18, max: 28).",
+                "description": "Max UI steps (default: 36, max: 60).",
             },
             "restart": {
                 "type": "BOOLEAN",

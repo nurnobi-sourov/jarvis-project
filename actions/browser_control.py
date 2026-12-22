@@ -3492,7 +3492,7 @@ TOOL = {
             },
             "incognito": {
                 "type": "BOOLEAN",
-                "description": "Open in private/incognito mode"
+                "description": "Open in private/incognito mode. ONLY when the user explicitly asks for private/incognito — never for ordinary browsing or search (Google CAPTCHAs incognito searches)."
             },
             "clear_first": {
                 "type": "BOOLEAN",
