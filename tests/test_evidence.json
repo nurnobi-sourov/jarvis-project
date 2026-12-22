@@ -83,5 +83,50 @@
     "pass": 60000,
     "fail": 0,
     "examples": []
+  },
+  "speech_addressed": {
+    "pass": 2400,
+    "fail": 0,
+    "examples": []
+  },
+  "speech_addressed_media": {
+    "pass": 2400,
+    "fail": 0,
+    "examples": []
+  },
+  "speech_background_media": {
+    "pass": 10000,
+    "fail": 0,
+    "examples": []
+  },
+  "speech_own_echo": {
+    "pass": 20000,
+    "fail": 0,
+    "examples": []
+  },
+  "quiet_chatter_dropped": {
+    "pass": 30000,
+    "fail": 0,
+    "examples": []
+  },
+  "quiet_terminal_spoken": {
+    "pass": 30000,
+    "fail": 0,
+    "examples": []
+  },
+  "quiet_done_needs_verify": {
+    "pass": 30000,
+    "fail": 0,
+    "examples": []
+  },
+  "display_pin_geometry": {
+    "pass": 900000,
+    "fail": 0,
+    "examples": []
+  },
+  "display_bounds_parse": {
+    "pass": 20000,
+    "fail": 0,
+    "examples": []
   }
 }

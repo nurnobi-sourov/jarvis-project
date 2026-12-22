@@ -689,7 +689,7 @@ class JarvisLive:
         self._vstream_consent: dict[str, bool] = {}   # src → granted this session
         self._vstream_user_stopped: bool     = False  # True only if user explicitly asked to stop screen vision
         self._vstream_prev_hist = None                # last frame histogram
-        self._vstream_fps:     float         = 0.5    # frames/sec target (scene-diff filtered)
+        self._vstream_fps:     float         = 1.0    # frames/sec target (scene-diff filtered); 23-bag: was 0.5, felt blind/slow
         self._interrupted          = False   # True while draining audio after user interrupt
         self._voice_interrupt_lock = threading.Lock()
         self._voice_interrupt_pending = False
@@ -1067,6 +1067,20 @@ class JarvisLive:
         _seen = getattr(self, "_plugin_say_seen", None)
         if _seen is None:
             _seen = self._plugin_say_seen = {}
+        # 23-bag quiet rules: drop step-narration chatter ("search korechi",
+        # "screen-e dekhte pacchi", premature "done") — speak only terminal
+        # outcomes, approvals, or verified results.
+        try:
+            from core.speech_gate import should_speak_progress as _ssp
+            _low_i = (instruction or "").lower()
+            _terminal = any(k in _low_i for k in (
+                "task #", "finished", "failed", "blocked", "outcome",
+                "approval", "confirm", "previous computer task"))
+            if not _terminal and not _ssp(instruction or ""):
+                self.ui.write_log(f"SYS: (quiet) {instruction[:120]}")
+                return
+        except Exception:
+            pass
         _key = (instruction or "").strip()[:300]
         if _now - _seen.get(_key, -999) < 25:
             return
@@ -1568,6 +1582,18 @@ class JarvisLive:
         try:
             result = await self._execute_tool_inner(fc)
             try:
+                _a = str((fc.args or {}).get("action") or "").lower()
+                if fc.name in ("browser_control", "browser_autopilot") and _a in (
+                        "click_video", "play_youtube", "youtube_play",
+                        "play_video", "resume", "resume_video"):
+                    from core import speech_gate as _sg2
+                    _sg2.set_media_playing(900.0)
+                elif _a in ("pause", "pause_video", "close_tab", "close"):
+                    from core import speech_gate as _sg2
+                    _sg2.clear_media_playing()
+            except Exception:
+                pass
+            try:
                 payload = result.response or {}
                 try:
                     from core.worker import _looks_failed as _lf
@@ -1656,6 +1682,32 @@ class JarvisLive:
         # a single tool instead, redirect to agent plan with the user's
         # exact goal — deterministic brain, context, verification. The
         # FunctionResponse still answers under the original tool name.
+        # ── Speech gate (23-bag): while a video Jarvis started is playing,
+        # background/video speech must not trigger tools. Wake word, clear
+        # commands and stop/pause always pass. Transcript-level gate: Live
+        # already heard the audio, but code decides whether to ACT on it.
+        try:
+            from core import speech_gate as _sg
+            _goal0 = (getattr(self, "_last_user_text", "") or "").strip()
+            if _goal0 and _sg.media_playing():
+                _cls = _sg.classify(_goal0, media_playing=True)
+                _act0 = str(args.get("action") or "").lower()
+                if (not _cls["addressed"] and _cls["confidence"] >= 0.8
+                        and _act0 not in ("pause", "stop", "mute",
+                                          "playback_action", "skip_ad")):
+                    print(f"[SpeechGate] background ignored ({_cls['reason']}): "
+                          f"{_goal0[:80]}")
+                    return types.FunctionResponse(
+                        id=fc.id, name=name,
+                        response={"result": (
+                            "BACKGROUND AUDIO IGNORED: that speech was not "
+                            "addressed to JARVIS (video/other people). Do NOT "
+                            "respond, do NOT call tools. Stay silent and keep "
+                            "listening for a command addressed to you."),
+                            "silent": True})
+        except Exception:
+            pass
+
         _ROUTER_EXEMPT = {"agent", "browser_autopilot", "save_memory",
                           "recall_memory", "semantic_recall",
                           "screen_process", "vision_stream", "close_camera",
@@ -2507,7 +2559,12 @@ class JarvisLive:
                 else:
                     skipped += 1
 
-                await asyncio.sleep(interval)
+                # 23-bag real-time perception: burst to ~2 fps while a tool
+                # is executing (screen is changing because WE act), back to
+                # base fps when idle. Scene-diff still drops duplicates, so
+                # idle cost does not rise.
+                _burst = getattr(self, "_in_tool_call", False)
+                await asyncio.sleep(0.5 if _burst else interval)
         except asyncio.CancelledError:
             pass
         finally:
@@ -3408,7 +3465,7 @@ class JarvisLive:
                         _auto_scr = True
                     if _auto_scr and not self._vstream_user_stopped:
                         self._vstream_consent["screen"] = True
-                        self._start_vision_stream("screen", fps=0.5)
+                        self._start_vision_stream("screen", fps=1.0)
 
                     # Unfinished tasks from a previous process: tell the model
                     # once per session so it can greet the user with real

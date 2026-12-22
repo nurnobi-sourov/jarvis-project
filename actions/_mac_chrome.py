@@ -1422,6 +1422,35 @@ def list_tabs(browser: str) -> list[dict]:
     return tabs
 
 
+
+def ensure_window_on_pinned_display(app: str) -> bool:
+    """Display pin (23-bag): icon je display-te, kaj sei display-te.
+
+    If the front window of `app` mostly sits on another monitor, move it
+    (same size, clamped) onto the pinned screen — the screen under the
+    floating JARVIS icon. Best-effort: any failure leaves the window as-is
+    and returns False; never raises into the calling action.
+    """
+    try:
+        from core import display_pin as _dp
+        pin = _dp.pinned_screen()
+        if pin is None:
+            return False
+        out = _run_osascript(_dp.applescript_get_bounds(app), timeout=6.0)
+        rect = _dp.parse_bounds(out)
+        if rect is None:
+            return False
+        x, y, w, h = rect
+        if not _dp.window_needs_move(pin, x, y, w, h):
+            return True  # already on the work display
+        nx, ny, nw, nh = _dp.clamp_rect_to_screen(pin, pin.x + 40, pin.y + 40, w, h)
+        _run_osascript(_dp.applescript_set_bounds(app, nx, ny, nw, nh),
+                       timeout=6.0)
+        return True
+    except Exception:
+        return False
+
+
 def activate(browser: str) -> str:
     """Launch the app if not running and bring it to the front.
     AppleScript `activate` starts the app on demand, so this doubles as
@@ -1430,6 +1459,7 @@ def activate(browser: str) -> str:
     if not app:
         raise AppleScriptError(f"Unsupported browser: {browser}")
     _run_osascript(f'tell application "{app}" to activate', timeout=15.0)
+    ensure_window_on_pinned_display(app)
     return f"Activated {app}."
 
 
@@ -1473,6 +1503,7 @@ def navigate(browser: str, url: str) -> str:
         f'end tell'
     )
     _run_osascript(script, timeout=15.0)
+    ensure_window_on_pinned_display(app)
     arm_auto_ad_skip(browser, boost_seconds=25.0)
     return f"Opened {url} in {app}."
 
@@ -1516,6 +1547,7 @@ def new_tab(browser: str, url: str = "") -> str:
             f'end tell'
         )
     _run_osascript(script, timeout=15.0)
+    ensure_window_on_pinned_display(app)
     if url:
         arm_auto_ad_skip(browser, boost_seconds=25.0)
     return f"Opened new tab in {app}" + (f" at {url}" if url else ".")
@@ -1557,6 +1589,7 @@ def new_incognito_window(browser: str, url: str = "") -> str:
     if mode.lower() != "incognito":
         return (f"Incognito failed in {app}: window mode is {mode!r}, not "
                 "incognito. Do NOT tell the user incognito is on.")
+    ensure_window_on_pinned_display(app)
     return f"Opened incognito window in {app}" + (f" at {url}." if url else ".")
 
 

@@ -359,6 +359,14 @@ class _AgentCursorOverlay(QWidget):
         old = QRect(int(self._pos.x()), int(self._pos.y()), 76, 50)
         self._start = origin
         self._pos = origin
+        # Display pin (23-bag): JARVIS cursor stays on the icon's display.
+        try:
+            from core import display_pin as _dp
+            _pin = _dp.pinned_screen()
+            if _pin is not None:
+                x, y = _dp.clamp_point_to_screen(_pin, x, y)
+        except Exception:
+            pass
         self._target = QPointF(x - self._desktop.x(), y - self._desktop.y())
         self._started_at = time.monotonic()
         self._duration = min(0.45, max(0.0, duration))
@@ -445,23 +453,45 @@ class _AgentCursorOverlay(QWidget):
 
 
 class _FloatingControlPill(QWidget):
-    """Skydive-style draggable always-on-top floating pill for JARVIS.
+    """Skydive-style floating orb pill for JARVIS (23-bag redesign).
 
-    Shows live status (LISTENING / THINKING / SPEAKING / MUTED), can be dragged
-    anywhere on screen, and has a 1-click Stop/Off button that halts running
-    automation or toggles listening mute. Double-click raises the main window.
+    One small always-on-top pill the user can read at a glance:
+      • orb left — animated state: listening = cyan breathing pulse,
+        speaking = green voice bars, working/thinking = amber spinning arc,
+        sleeping = dim violet, off/muted = grey with red ring.
+      • click the orb or the power button — stop running automation, or
+        toggle listening off/on directly from the icon.
+      • drag anywhere — the display the icon sits on becomes the WORK
+        display (core.display_pin): windows, tabs, apps and the JARVIS
+        cursor are pinned to that screen. Drag it to the other monitor
+        and work follows. Single icon only, no duplicates.
+      • double-click raises the main window.
     """
 
     _state_sig = pyqtSignal(str)
     _mute_sig = pyqtSignal(bool)
+
+    _STATE_STYLE = {
+        # state: (orb colour, label)
+        "LISTENING": ("#00e5ff", "Listening"),
+        "LIVE": ("#00e5ff", "Listening"),
+        "SPEAKING": ("#40e39f", "Speaking"),
+        "THINKING": ("#ffb84e", "Working"),
+        "WORKING": ("#ffb84e", "Working"),
+        "SLEEPING": ("#8b6bff", "Sleeping"),
+        "IDLE": ("#00e5ff", "Ready"),
+    }
 
     def __init__(self, on_stop_or_toggle, on_raise_main):
         super().__init__(None)
         self._on_stop_or_toggle = on_stop_or_toggle
         self._on_raise_main = on_raise_main
         self._drag_offset: QPointF | None = None
+        self._press_pos: QPointF | None = None
+        self._moved = False
         self._state = "LISTENING"
         self._muted = False
+        self._phase = 0.0
 
         flags = (
             Qt.WindowType.Tool
@@ -472,48 +502,67 @@ class _FloatingControlPill(QWidget):
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.setFixedSize(196, 38)
+        self.setFixedSize(178, 46)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("JARVIS — click orb: stop / off · drag: move "
+                        "(work display follows icon) · double-click: open")
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 5, 8, 5)
-        layout.setSpacing(8)
+        layout.setContentsMargins(52, 6, 8, 6)  # orb painted at left 46px
+        layout.setSpacing(6)
 
-        self._dot = QLabel("●")
-        self._dot.setStyleSheet("color: #00e5ff; font-size: 13px; background: transparent;")
-        layout.addWidget(self._dot)
-
-        self._label = QLabel("JARVIS · Live")
+        self._label = QLabel("JARVIS")
         self._label.setStyleSheet(
             "color: #e8f8ff; font-size: 11px; font-weight: 700; "
             "letter-spacing: 0.4px; background: transparent;"
         )
         layout.addWidget(self._label, 1)
 
-        self._btn = QPushButton("OFF")
+        self._btn = QPushButton("■")
         self._btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn.setFixedSize(46, 24)
-        self._btn.setStyleSheet(
-            "QPushButton { background: rgba(255, 82, 82, 0.22); color: #ff9a9a; "
-            "border: 1px solid rgba(255, 107, 107, 0.65); border-radius: 12px; "
-            "font-size: 10px; font-weight: 700; }"
-            "QPushButton:hover { background: rgba(255, 82, 82, 0.42); color: #ffffff; }"
-        )
+        self._btn.setFixedSize(34, 30)
+        self._btn.setToolTip("Stop / turn JARVIS off")
         self._btn.clicked.connect(self._handle_btn)
         layout.addWidget(self._btn)
 
-        # Position at top-center of primary screen
+        # Animation only while a state is visibly active.
+        self._anim = QTimer(self)
+        self._anim.setInterval(55)
+        self._anim.timeout.connect(self._tick)
+        self._anim.start()
+
+        # Start top-centre of the primary screen; pin that display.
         screen = QApplication.primaryScreen()
         if screen is not None:
             geo = screen.availableGeometry()
-            self.move(geo.x() + (geo.width() - self.width()) // 2, geo.y() + 10)
+            self.move(geo.x() + (geo.width() - self.width()) // 2, geo.y() + 12)
         else:
             self.move(620, 36)
 
         self._state_sig.connect(self._apply_state)
         self._mute_sig.connect(self._apply_mute)
+        self._refresh_visuals()
+
+    # ── display pinning ──────────────────────────────────────────────────
+    def _pin_display(self) -> None:
+        """Icon's screen = work screen. Register real screens + icon centre."""
+        try:
+            from core import display_pin as _dp
+            screens = []
+            for s in QApplication.screens():
+                g = s.geometry()
+                screens.append(_dp.Screen(g.x(), g.y(), g.width(), g.height(),
+                                          s.name() or ""))
+            if screens:
+                _dp.set_screens(screens)
+            c = self.frameGeometry().center()
+            _dp.set_icon_position(c.x(), c.y())
+        except Exception:
+            pass
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._pin_display()
         if _OS == "Darwin":
             try:
                 import objc
@@ -531,6 +580,12 @@ class _FloatingControlPill(QWidget):
             except Exception:
                 pass
 
+    def moveEvent(self, event) -> None:
+        super().moveEvent(event)
+        # Keep pin live while dragging across displays.
+        self._pin_display()
+
+    # ── state ────────────────────────────────────────────────────────────
     def _handle_btn(self) -> None:
         try:
             self._on_stop_or_toggle()
@@ -551,57 +606,128 @@ class _FloatingControlPill(QWidget):
         self._muted = bool(muted)
         self._refresh_visuals()
 
-    def _refresh_visuals(self) -> None:
+    def _style(self):
         if self._muted:
-            self._dot.setStyleSheet("color: #ff6b6b; font-size: 13px; background: transparent;")
-            self._label.setText("JARVIS · Off")
+            return "#ff6b6b", "Off"
+        return self._STATE_STYLE.get(self._state, ("#00e5ff", "Listening"))
+
+    def _refresh_visuals(self) -> None:
+        _colour, label = self._style()
+        self._label.setText(f"JARVIS · {label}")
+        if self._muted:
             self._btn.setText("ON")
             self._btn.setStyleSheet(
                 "QPushButton { background: rgba(64, 227, 159, 0.22); color: #7dffca; "
-                "border: 1px solid rgba(64, 227, 159, 0.7); border-radius: 12px; "
+                "border: 1px solid rgba(64, 227, 159, 0.7); border-radius: 15px; "
                 "font-size: 10px; font-weight: 700; }"
                 "QPushButton:hover { background: rgba(64, 227, 159, 0.42); color: #ffffff; }"
             )
+        else:
+            self._btn.setText("■")
+            self._btn.setStyleSheet(
+                "QPushButton { background: rgba(255, 82, 82, 0.20); color: #ff9a9a; "
+                "border: 1px solid rgba(255, 107, 107, 0.6); border-radius: 15px; "
+                "font-size: 14px; font-weight: 700; }"
+                "QPushButton:hover { background: rgba(255, 82, 82, 0.42); color: #ffffff; }"
+            )
+        self.update()
+
+    def _tick(self) -> None:
+        if self._muted or self._state in ("SLEEPING", "IDLE"):
             return
+        self._phase = (self._phase + 0.14) % (2 * math.pi)
+        self.update(0, 0, 52, self.height())
 
-        color_map = {
-            "THINKING": ("#ffb84e", "JARVIS · Working"),
-            "SPEAKING": ("#40e39f", "JARVIS · Speaking"),
-            "SLEEPING": ("#8b6bff", "JARVIS · Sleep"),
-        }
-        dot_c, txt = color_map.get(self._state, ("#00e5ff", "JARVIS · Live"))
-        self._dot.setStyleSheet(f"color: {dot_c}; font-size: 13px; background: transparent;")
-        self._label.setText(txt)
-        self._btn.setText("OFF")
-        self._btn.setStyleSheet(
-            "QPushButton { background: rgba(255, 82, 82, 0.22); color: #ff9a9a; "
-            "border: 1px solid rgba(255, 107, 107, 0.65); border-radius: 12px; "
-            "font-size: 10px; font-weight: 700; }"
-            "QPushButton:hover { background: rgba(255, 82, 82, 0.42); color: #ffffff; }"
-        )
-
+    # ── painting: pill + animated orb ────────────────────────────────────
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        colour_hex, _label = self._style()
+        colour = QColor(colour_hex)
         r = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
-        p.setBrush(QColor(8, 16, 30, 232))
-        border_c = QColor(255, 107, 107, 175) if self._muted else QColor(0, 229, 255, 185)
-        p.setPen(QPen(border_c, 1.4))
-        p.drawRoundedRect(r, 18.0, 18.0)
+        p.setBrush(QColor(8, 14, 26, 235))
+        ring = QColor(colour)
+        ring.setAlpha(200)
+        p.setPen(QPen(ring, 1.4))
+        p.drawRoundedRect(r, 23.0, 23.0)
 
+        cx, cy = 26.0, self.height() / 2.0
+        if self._muted:
+            # Grey orb, red slash — clearly OFF.
+            p.setPen(QPen(QColor(255, 107, 107, 220), 2.0))
+            p.setBrush(QColor(70, 76, 90, 255))
+            p.drawEllipse(QPointF(cx, cy), 13, 13)
+            p.drawLine(QPointF(cx - 9, cy + 9), QPointF(cx + 9, cy - 9))
+            return
+
+        # Halo pulse (listening/speaking breathe; working stays steady).
+        pulse = 0.5 + 0.5 * math.sin(self._phase)
+        halo = QColor(colour)
+        halo.setAlpha(int(46 + 60 * pulse))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(halo)
+        hr = 16.0 + 3.0 * pulse
+        p.drawEllipse(QPointF(cx, cy), hr, hr)
+
+        # Core orb with radial gradient.
+        grad = QRadialGradient(QPointF(cx - 4, cy - 5), 18)
+        grad.setColorAt(0.0, QColor(255, 255, 255, 255))
+        grad.setColorAt(0.35, colour)
+        dark = QColor(colour)
+        dark = dark.darker(220)
+        grad.setColorAt(1.0, dark)
+        p.setBrush(QBrush(grad))
+        p.drawEllipse(QPointF(cx, cy), 13, 13)
+
+        if self._state == "SPEAKING":
+            # Voice bars inside the orb.
+            p.setPen(QPen(QColor(4, 24, 18, 230), 2.4,
+                          Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            for i, off in enumerate((-7, -3.5, 0, 3.5, 7)):
+                h = 3.0 + 6.5 * abs(math.sin(self._phase * 1.7 + i * 1.1))
+                p.drawLine(QPointF(cx + off, cy - h), QPointF(cx + off, cy + h))
+        elif self._state in ("THINKING", "WORKING"):
+            # Spinning arc around the orb.
+            arc_pen = QPen(QColor(255, 216, 150, 255), 2.6,
+                           Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            p.setPen(arc_pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            start = int(-self._phase * 180 / math.pi * 16) % (360 * 16)
+            p.drawArc(QRectF(cx - 16, cy - 16, 32, 32), start, 110 * 16)
+        else:
+            # Listening: small bright core dot.
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 235))
+            p.drawEllipse(QPointF(cx, cy), 3.2, 3.2)
+
+    # ── mouse: click orb = stop/off, drag = move (+ re-pin) ─────────────
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_offset = event.globalPosition() - QPointF(self.frameGeometry().topLeft())
+            self._press_pos = event.globalPosition()
+            self._moved = False
+            self._drag_offset = event.globalPosition() - QPointF(
+                self.frameGeometry().topLeft())
             event.accept()
 
     def mouseMoveEvent(self, event) -> None:
         if self._drag_offset is not None and (event.buttons() & Qt.MouseButton.LeftButton):
-            pos = event.globalPosition() - self._drag_offset
-            self.move(int(pos.x()), int(pos.y()))
+            if self._press_pos is not None and (
+                    event.globalPosition() - self._press_pos).manhattanLength() > 6:
+                self._moved = True
+            if self._moved:
+                pos = event.globalPosition() - self._drag_offset
+                self.move(int(pos.x()), int(pos.y()))
             event.accept()
 
     def mouseReleaseEvent(self, event) -> None:
+        was_click = not self._moved
+        click_x = event.position().x() if hasattr(event, "position") else 99
         self._drag_offset = None
+        self._press_pos = None
+        self._moved = False
+        self._pin_display()  # drag end: work display = icon's display
+        if was_click and click_x < 52:
+            self._handle_btn()  # orb click = stop / off, like Skydive icon
         event.accept()
 
     def mouseDoubleClickEvent(self, event) -> None:

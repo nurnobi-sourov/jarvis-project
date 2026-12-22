@@ -50,3 +50,37 @@ File গুলো পাবে `~/JarvisWork` folder-এ।
 Mic echo-cancellation নেই (শোনা গরবড়ে হতে পারে), Live model এখনো
 কথা শোনে/বলে (কাজের routing এখন code-এ), canvas-heavy page-এ DOM দুর্বল
 হলে vision fallback লাগে। আসল প্রমাণ তোমার Mac retest।
+
+---
+
+## 23-bag round (2026-12-22) — icon, display pin, speech gate, quiet
+
+23-bag video (1:23): trial ai profile + YouTube + MrBeast latest shesh
+porjonto cholse, kintu shurute khichuri — extra tab, step-by-step
+narration, "verified/play korchi" agei bola, video cholar somoy sound
+niye ojotha kotha. User verdict: advance hoyni. Thik kotha — simulated
+test voice timing/chatter/tab hygiene mapeni.
+
+Fix:
+1. **Skydive-style orb icon** (`ui.py`): animated orb — listening cyan
+   pulse, speaking green voice bars, working amber spinning arc,
+   sleeping violet, off grey+red slash. Orb/power click = stop/off,
+   drag = move, double-click = main window.
+2. **Display pin** (`core/display_pin.py`): icon je display-te, kaj sei
+   display-te. Drag sheshe pin update; Chrome window onno monitor-e
+   khulle AppleScript bounds diye pinned display-te ana hoy
+   (`ensure_window_on_pinned_display`); JARVIS cursor pinned screen-e
+   clamped. Single icon, duplicate nei.
+3. **Speech gate** (`core/speech_gate.py`): addressed-to-Jarvis
+   classifier (Banglish/Bengali/English), video narration / onno manush /
+   own-echo reject, media guard — Jarvis video chalale wake word ba clear
+   command chara tool cholbe na. Stop/pause sobsomoy pass.
+4. **Quiet rules**: step narration bondho, verified end-state chara
+   "done/khulechi" bola jabe na, progress speech filter.
+5. **Tab hygiene**: YouTube/Google search same tab-e, extra tab na.
+6. **Vision fps**: 0.5 → 1.0 base, kajer somoy 2.0 burst (scene-diff
+   duplicate fele dey).
+
+Evidence: `TEST_EVIDENCE.md` exact count (1,112,088 case ei run-e;
+900k display geometry fuzz — boro number manei boro quality na),
+unit 62/62, headless Chrome DOM PASS. Billion chalano hoyni.

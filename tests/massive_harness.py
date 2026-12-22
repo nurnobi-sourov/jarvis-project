@@ -230,6 +230,68 @@ for trial in range(60000):
     check("fuzz_no_crash", ok, g)
 
 
+# 11 ── 23-bag: speech gate (addressed vs background/video/echo) ────────────
+from core import speech_gate as _sg
+_CMDS = ["{n} er latest video chalao", "trial ai profile e youtube kholo",
+         "{n} search koro", "sound ta on koro", "prothom video ta chalao",
+         "chatgpt te jao", "facebook kholo tarpor scroll koro",
+         "jarvis {n} er video chalao", "volume komao", "video pause koro"]
+for name in NAMES * 40:
+    for tmpl in _CMDS:
+        g = tmpl.format(n=name)
+        check("speech_addressed", _sg.classify(g)["addressed"], g)
+        check("speech_addressed_media",
+              _sg.classify(g, media_playing=True)["addressed"], g)
+_BG = ["last to leave the circle wins {x} dollars subscribe now",
+       "above {x} iq understands you high iq can be isolating",
+       "welcome back in this video we built the biggest tower",
+       "he said she went to the store yesterday afternoon together",
+       "comment below and check this out no way oh my god"]
+for x in range(2000):
+    for tmpl in _BG:
+        g = tmpl.format(x=x)
+        check("speech_background_media",
+              not _sg.classify(g, media_playing=True)["addressed"], g)
+for i in range(20000):
+    said = f"youtube khulechi video {i} play korchi screen e dekhte pacchi"
+    r = _sg.classify(said, recent_jarvis_speech=said)
+    check("speech_own_echo", not r["addressed"], said)
+
+# 12 ── 23-bag: quiet rules (no step narration / premature done) ────────────
+for i in range(30000):
+    t = random.choice([
+        f"search korechi notun tab khulechi {i}",
+        f"screen-e youtube dekhte pacchi porer ki {i}",
+        f"verified khulechi {i}", f"play korchi {i}"])
+    check("quiet_chatter_dropped", not _sg.should_speak_progress(t), t)
+    check("quiet_terminal_spoken",
+          _sg.should_speak_progress(f"Task #{i} done", terminal=True), t)
+    check("quiet_done_needs_verify",
+          _sg.done_claim_allowed(True) and not _sg.done_claim_allowed(False), t)
+
+# 13 ── 23-bag: display pin geometry fuzz (icon screen = work screen) ───────
+from core import display_pin as _dp
+_SCREENS = [_dp.Screen(-1920, 0, 1920, 1080, "left"),
+            _dp.Screen(0, 0, 2560, 1440, "main"),
+            _dp.Screen(2560, -200, 1920, 1080, "right"),
+            _dp.Screen(0, -1080, 1920, 1080, "top")]
+for trial in range(900000):
+    px = random.randint(-2600, 5200)
+    py = random.randint(-1400, 1800)
+    pin = _dp.screen_for_point(_SCREENS, px, py)
+    wx, wy = random.randint(-2600, 5200), random.randint(-1400, 1800)
+    ww, wh = random.randint(300, 2400), random.randint(200, 1600)
+    cx, cy, cw, ch = _dp.clamp_rect_to_screen(pin, wx, wy, ww, wh)
+    ok = (pin.x <= cx and cx + cw <= pin.right
+          and pin.y <= cy and cy + ch <= pin.bottom
+          and not _dp.window_needs_move(pin, cx, cy, cw, ch))
+    check("display_pin_geometry", ok, f"{px},{py} -> {pin} rect {cx},{cy},{cw},{ch}")
+for i in range(20000):
+    x, y, w, h = i % 2000, i % 1000, 800 + i % 900, 600 + i % 500
+    ok = _dp.parse_bounds(f"{x}, {y}, {x + w}, {y + h}") == (x, y, w, h)
+    check("display_bounds_parse", ok, f"{x},{y},{w},{h}")
+
+
 def main() -> int:
     total_p = sum(r[0] for r in results.values())
     total_f = sum(r[1] for r in results.values())

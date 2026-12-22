@@ -2527,6 +2527,18 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
             return _macchrome.navigate(name, base + q.replace(" ", "+"))
         if action == "new_tab":
             new_u = params.get("url", "").strip()
+            # 23-bag extra-tab guard: a YouTube/Google SEARCH never needs a
+            # new tab when that site is already front — reuse the tab.
+            # (User explicitly saying "new tab" with no search URL still
+            # opens one below.)
+            try:
+                _cur = (_macchrome.active_url(name) or "").lower()
+                _low_u = new_u.lower()
+                if ("youtube.com/results" in _low_u and "youtube.com" in _cur) or \
+                   ("google." in _low_u and "/search" in _low_u and "google." in _cur):
+                    return _macchrome.navigate(name, new_u)
+            except Exception:
+                pass
             if new_u:
                 try:
                     from actions import browser_autopilot as _bap
