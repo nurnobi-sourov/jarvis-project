@@ -292,6 +292,8 @@ def _validate(plan: dict, tool_names: set[str]) -> list[dict]:
             "deps":   [int(d) for d in deps],
             "verify": verify,
             "timeout_s": timeout_s,
+            "recovery": str(step.get("recovery") or ""),
+            "approval": str(step.get("approval") or ""),
         })
     return cleaned
 
@@ -324,6 +326,21 @@ def plan_goal(goal: str,
             if log:
                 log(f"[Planner] fast-path plan ({len(ready)} step) for: {goal[:80]}")
             return _validate({"plan": ready}, tool_names)
+    except Exception:
+        pass
+
+    # In-page workflow playbooks (Skydive pattern: Sheets/Figma/CapCut/
+    # form/table/analytics): deterministic steps with per-step verify +
+    # recovery, before generic orchestrator/LLM improvisation.
+    try:
+        from core.inpage_workflows import workflow_plan
+        wf = workflow_plan(goal)
+        if wf and all(s["tool"] == "speak" or s["tool"] in tool_names
+                      for s in wf):
+            if log:
+                log(f"[Planner] in-page workflow ({len(wf)} steps): "
+                    f"{goal[:80]}")
+            return _validate({"plan": wf}, tool_names)
     except Exception:
         pass
 

@@ -385,3 +385,74 @@ def run_graph(graph: list[SubGoal], executor, *,
     res.blocked_approval = [i for i, s in status.items() if s == "blocked"]
     res.elapsed_s = time.monotonic() - start
     return res
+
+
+# ── Checkpoint / resume / partial salvage / latency budget ──────────────────
+# Long-horizon reliability gap: a crash/restart mid-graph lost everything,
+# and one failed branch killed deliverables that could have shipped as an
+# honest partial pack. Checkpoint is plain JSON-able dict.
+
+def checkpoint(graph: list[SubGoal], result: GraphResult,
+               goal: str = "") -> dict:
+    return {"goal": goal,
+            "done": sorted(result.done), "failed": sorted(result.failed),
+            "blocked_approval": sorted(result.blocked_approval),
+            "state": {k: str(v)[:2000] for k, v in result.state.items()},
+            "pending": [s.id for s in graph
+                        if s.id not in result.done
+                        and s.id not in result.failed
+                        and s.id not in result.blocked_approval]}
+
+
+def resume_graph(graph: list[SubGoal], ckpt: dict) -> list[SubGoal]:
+    """Subgoals still to run after a checkpoint: pending + failed whose
+    deps are done (retryable), never done, never approval-gated."""
+    done = set(ckpt.get("done") or [])
+    failed = set(ckpt.get("failed") or [])
+    out = []
+    for s in graph:
+        if s.id in done or s.approval:
+            continue
+        if s.id in failed and not all(d in done for d in s.deps):
+            continue  # dep failed: honestly dead, do not resurrect
+        out.append(s)
+    return out
+
+
+def salvage_report(graph: list[SubGoal], result: GraphResult) -> str:
+    """Honest partial-deliverable summary: what shipped, what failed,
+    what waits on approval. Never calls a partial pack 'done'."""
+    by_id = {s.id: s for s in graph}
+    lines = []
+    if result.done:
+        lines.append("Delivered: " + "; ".join(
+            by_id[i].deliverable or by_id[i].verb
+            for i in sorted(result.done) if i in by_id))
+    if result.failed:
+        lines.append("Failed (not delivered): " + "; ".join(
+            by_id[i].deliverable or by_id[i].verb
+            for i in sorted(result.failed) if i in by_id))
+    if result.blocked_approval:
+        lines.append("Waiting your approval: " + "; ".join(
+            by_id[i].approval for i in sorted(result.blocked_approval)
+            if i in by_id))
+    if result.failed and result.done:
+        lines.append("PARTIAL pack — finished parts are real, failed "
+                     "parts are listed above, nothing faked.")
+    return "\n".join(lines) or "Nothing ran."
+
+
+_LATENCY_BUDGETS = {  # seconds, per goal kind: fast first, escalate
+    "simple": 20, "compound_browser": 90, "campaign": 240,
+    "report": 300, "outreach": 300, "business": 600,
+}
+
+
+def latency_budget(goal: str) -> dict:
+    """Per-kind wall-clock budget + per-step deadline. A step eating
+    >40% of budget must report progress instead of silent stall."""
+    kind = classify_goal(goal)
+    total = _LATENCY_BUDGETS.get(kind, 120)
+    return {"kind": kind, "total_s": total,
+            "step_deadline_s": max(15, int(total * 0.4)),
+            "progress_report_after_s": 10}
