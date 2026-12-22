@@ -201,7 +201,14 @@ before the work is actually finished. Rules:
   opens non-sensitive pages (YouTube/Google) in the current profile
   and reports honestly; only account work (Ads/Facebook/Gmail) stops.
   "duto profile pasapashi 50% display" = arrange_profiles side by
-  side. "my god" = frustrated: one calm line + act, no help question.
+  side. WINDOW SIZE (Skydive rule): told a size, make EXACTLY that
+  size immediately — "window 50% koro", "left/right half", "bam/dan
+  pashe ordhek", "1200x800 koro", "fullscreen", "majhkhane rakho",
+  "duto window pasapashi" = browser_control resize_window /
+  arrange_windows with the user's exact words in text=. Code sets the
+  bounds on the icon's display and reads them back; only say the size
+  is done when the result says Verified with matching bounds. Never
+  ask "which size?" when he already said the size. "my god" = frustrated: one calm line + act, no help question.
   Wrong destination (checkout/ad page) = go back and finish the
   original task, never sit idle on it.
 

@@ -2264,6 +2264,7 @@ _NO_CONSENT_ACTIONS = {
     "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
     "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video", "skip_ad", "auto_skip_ads",
     "open_profile", "switch_profile", "list_profiles", "arrange_profiles",
+    "resize_window", "arrange_windows", "window_layout",
     # settings / prefs that only touch JARVIS's own config
     "set_pref", "get_prefs", "clear_prefs", "trust_me",
     "trust_site", "untrust_site", "list_trusted_sites",
@@ -2388,6 +2389,7 @@ _APPLESCRIPT_ACTIONS = {
     "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
     "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video", "skip_ad", "auto_skip_ads",
     "open_profile", "switch_profile", "list_profiles", "arrange_profiles",
+    "resize_window", "arrange_windows", "window_layout",
     # DOM core (rebuilt eyes/hands): structured snapshot + identity actions
     "dom_snapshot", "dom_click", "dom_type", "dom_select", "dom_wait",
 }
@@ -2943,6 +2945,13 @@ def browser_control(
     # Also accepts a YouTube link or a search-results link as the target.
     if action == "list_profiles" and _OS == "Darwin" and _macchrome is not None:
         result = _macchrome.list_profiles(browser or "chrome")
+        _log(player, result)
+        return result
+
+    if action in ("resize_window", "arrange_windows", "window_layout"):
+        # Skydive-window: exact size, read-back verified, honest FAILED.
+        from actions.window_control import window_control as _wc
+        result = _wc(params)
         _log(player, result)
         return result
 

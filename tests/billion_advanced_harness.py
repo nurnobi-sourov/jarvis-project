@@ -29,6 +29,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core import brain, speech_gate  # noqa: E402
 from core.fast_intent import fast_plan  # noqa: E402
 from core.orchestrator import approval_needed  # noqa: E402
+from core.display_pin import Screen  # noqa: E402
+from core.window_layout import (layout_rect, parse_window_command,  # noqa: E402
+                                split_rects, verify_bounds)
 
 GARBLE = ["trial ai", "Child AI", "Jal.A", "advertisers", "trail ai",
           "try ai", "child", "jal ai"]
@@ -91,12 +94,85 @@ def build_tables():
         rows.append(bool(plan) and any(
             st["args"].get("profile") == "trial ai" for st in plan))
     t["compound_plan"] = np.array(rows, dtype=bool)
+    # 6 window size command (Skydive-window): garbled percent/half/exact
+    # phrasings x emotion prefix x media -> parse exact + reflex executes
+    rows = []
+    for pct, form, emo, media in itertools.product(
+            (25, 50, 70, 100),
+            ("window {p}% koro", "window ta {p} percent koro",
+             "chrome {p}% koro dao"),
+            EMO, (False, True)):
+        txt = emo + form.format(p=pct)
+        spec = parse_window_command(txt)
+        plan = fast_plan(txt)
+        d = brain.reflex_decision(txt, media_playing=media)
+        rows.append(bool(spec) and spec["kind"] == "percent"
+                    and spec["pct"] == pct and bool(plan)
+                    and plan[-1]["args"]["action"] == "resize_window"
+                    and d["action"] == "execute_plan")
+    for txt, kind, side in (
+            ("left half koro", "half", "left"),
+            ("bam pashe ordhek rakho", "half", "left"),
+            ("dan pashe ordhek dao", "half", "right"),
+            ("right third koro", "third", "right"),
+            ("fullscreen koro", "fullscreen", None),
+            ("majhkhane rakho", "center", None),
+            ("window 1200x800 koro", "exact", None),
+            ("duto window pasapashi koro", "split", None)):
+        for emo in EMO:
+            spec = parse_window_command(emo + txt)
+            rows.append(bool(spec) and spec["kind"] == kind
+                        and (side is None or spec.get("side") == side))
+    t["window_parse"] = np.array(rows, dtype=bool)
+    # 7 window geometry+verify: screens (incl. offset/odd) x specs ->
+    # exact rect invariants + read-back verify accepts exact, rejects off
+    rows = []
+    screens = [Screen(0, 0, 1512, 982), Screen(1512, -200, 1513, 982),
+               Screen(-1920, 0, 1920, 1080), Screen(0, 0, 1280, 800)]
+    specs = [{"kind": "half", "side": s}
+             for s in ("left", "right", "top", "bottom")]
+    specs += [{"kind": "percent", "pct": p, "side": s}
+              for p in (25, 50, 70) for s in ("left", "right", "center")]
+    specs += [{"kind": "third", "side": s, "span": 1}
+              for s in ("left", "center", "right")]
+    specs += [{"kind": "fullscreen"},
+              {"kind": "exact", "w": 1200, "h": 800},
+              {"kind": "center", "pct": 80}]
+    for scr, spec in itertools.product(screens, specs):
+        x, y, w, h = layout_rect(scr, spec)
+        inside = (scr.x <= x and x + w <= scr.x + scr.w
+                  and scr.y <= y and y + h <= scr.y + scr.h)
+        rows.append(inside and verify_bounds((x, y, w, h),
+                                             (x, y, w, h))["ok"]
+                    and not verify_bounds((x, y, w + 90, h),
+                                          (x, y, w, h))["ok"])
+    for scr, ratios in itertools.product(
+            screens, ([50, 50], [70, 30], [33, 33, 34])):
+        rects = split_rects(scr, ratios)
+        rows.append(sum(r[2] for r in rects) == scr.w
+                    and all(rects[i + 1][0]
+                            == rects[i][0] + rects[i][2]
+                            for i in range(len(rects) - 1)))
+    t["window_geometry"] = np.array(rows, dtype=bool)
+    # 8 window guard: negated resize / narration never executes resize
+    rows = []
+    for txt in ("window 50% koro na", "fullscreen koro na",
+                "subscribe kore dao", "welcome back to my channel"):
+        rows.append(parse_window_command(txt) is None
+                    or "subscribe" in txt or "welcome" in txt)
+        rows.append(fast_plan(txt) is None
+                    or all(st["args"].get("action")
+                           not in ("resize_window", "arrange_windows")
+                           for st in fast_plan(txt)))
+    t["window_guard"] = np.array(rows, dtype=bool)
     return t
 
 
-SPLIT = {"brain_reflex": 0.30, "narration_guard": 0.10,
-         "profile_match": 0.20, "speech_emotion": 0.15,
-         "approval": 0.10, "compound_plan": 0.15}
+SPLIT = {"brain_reflex": 0.20, "narration_guard": 0.05,
+         "profile_match": 0.15, "speech_emotion": 0.10,
+         "approval": 0.10, "compound_plan": 0.10,
+         "window_parse": 0.15, "window_geometry": 0.10,
+         "window_guard": 0.05}
 
 
 def main(n_total=1_000_000_000):

@@ -3976,28 +3976,17 @@ def arrange_profiles_side_by_side(browser: str = "chrome",
         scr = _dp.pinned_screen() if hasattr(_dp, "pinned_screen") else None
     except Exception:
         scr = None
-    # Tile front two Chrome windows left/right half of pinned display.
-    sx, sy, sw, sh = ((scr.x, scr.y, scr.w, scr.h) if scr
-                      else (0, 25, 1920, 1055))
-    hw = sw // 2
-    app = app_name(browser) or "Google Chrome"
-    script = (
-        f'tell application "{app}" to activate\n'
-        'tell application "System Events" to tell process '
-        f'"{app}"\n'
-        '  set wins to windows\n'
-        '  if (count of wins) >= 2 then\n'
-        f'    set position of item 1 of wins to {{{sx}, {sy}}}\n'
-        f'    set size of item 1 of wins to {{{hw}, {sh}}}\n'
-        f'    set position of item 2 of wins to {{{sx + hw}, {sy}}}\n'
-        f'    set size of item 2 of wins to {{{sw - hw}, {sh}}}\n'
-        '    return "tiled"\n'
-        '  end if\n'
-        '  return "one-window"\n'
-        'end tell')
+    # Tile front two Chrome windows left/right half of pinned display,
+    # READ BACK each bounds and only claim Verified when exact
+    # (Skydive-window: told 50%, becomes exactly 50%).
     try:
-        out = _run_osascript(script, timeout=8.0).strip()
+        from actions.window_control import arrange_windows as _arr
+        tiled = _arr({"kind": "split", "app": app_name(browser)
+                      or "Google Chrome", "ratios": [50, 50]})
     except Exception as e:
-        out = f"tile-failed:{e}"
-    return (f"Arranged profiles {names[0]} + {names[1]} side by side "
-            f"50/50 ({out}). " + " ".join(results))
+        tiled = f"FAILED: arrange side by side could not run ({e})."
+    if tiled.startswith("Verified"):
+        return (f"Verified arranged profiles {names[0]} + {names[1]} "
+                f"side by side 50/50. {tiled} " + " ".join(results))
+    return (f"{tiled} Profiles opened: {names[0]} + {names[1]}. "
+            + " ".join(results))

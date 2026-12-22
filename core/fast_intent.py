@@ -232,12 +232,43 @@ def _extract_type(clause: str, low: str):
     return text, send
 
 
+def _window_args(spec: dict, text: str) -> dict:
+    """browser_control args for a parsed window-layout spec. Verified
+    result must contain 'Verified' — a resize claim without read-back
+    bounds matching the target is a failure, not done (Skydive rule)."""
+    action = "arrange_windows" if spec.get("kind") == "split" \
+        else "resize_window"
+    args = {"action": action, "browser": "chrome", "text": text,
+            "kind": spec.get("kind"), "app": spec.get("app") or ""}
+    for k in ("pct", "side", "w", "h", "span", "ratios", "count"):
+        if spec.get(k) is not None:
+            args[k] = spec[k]
+    return args
+
+
 def _parse_clause(plan: _Plan, clause: str) -> None:
     """Parse one clause into steps; raise _NoPlan if not understood."""
     g = clause.strip(" ,.")
     if not g:
         return
     low = g.lower()
+
+    # Window sizing clause (Skydive-window): "50% koro", "left half koro",
+    # "1200x800 koro", "fullscreen koro" — deterministic, verified.
+    try:
+        from core.window_layout import parse_window_command as _pwc
+        _spec = _pwc(g)
+    except Exception:
+        _spec = None
+    if _spec and not (plan.site is None and _site_in(low)
+                      and any(w in low for w in _OPEN_WORDS)
+                      and _spec.get("kind") != "split"
+                      and "window" not in low and "উইন্ডো" not in low):
+        plan.flush_incognito()
+        plan.add("resize window exact", "browser_control",
+                 _window_args(_spec, g),
+                 verify={"kind": "result_contains", "text": "Verified"})
+        return
 
     # Chrome profile context: "profile trial ai te ..." prefix form.
     m0 = re.search(r"^profile\s+([a-z0-9][a-z0-9 ._-]{0,28}?)\s+(?:e|te|a)\b",
@@ -563,7 +594,7 @@ def fast_plan(goal: str, tool_names: set[str] | None = None) -> list[dict] | Non
                               "profile": "trial ai,ns nasim"},
                      "deps": [], "timeout_s": None,
                      "verify": {"kind": "result_contains",
-                                "text": "side by side"}}]
+                                "text": "Verified"}}]
     except Exception:
         pass
     # Negated gated actions ("send koro na", "publish koro na") belong to
@@ -580,6 +611,27 @@ def fast_plan(goal: str, tool_names: set[str] | None = None) -> list[dict] | Non
         return tool_names is None or tool in tool_names
 
     plan = _Plan(have)
+    # Compound "youtube khule left half koro": open THEN exact resize,
+    # whole goal, no dropped tail.
+    try:
+        from core.window_layout import parse_window_command as _pwc2
+        _wspec = _pwc2(g)
+    except Exception:
+        _wspec = None
+    if _wspec and _wspec.get("kind") != "split":
+        _site = _site_in(g.lower())
+        if _site and any(w in g.lower() for w in _OPEN_WORDS) \
+                and "tarpor" not in g.lower() and "তারপর" not in g:
+            try:
+                plan.navigate(f"open {_site}", _SITE_URLS[_site],
+                              site=_site)
+                plan.add("resize window exact", "browser_control",
+                         _window_args(_wspec, g),
+                         verify={"kind": "result_contains",
+                                 "text": "Verified"})
+                return plan.steps
+            except _NoPlan:
+                return None
     try:
         for clause in _CLAUSE_SPLIT.split(g):
             if clause and clause.strip():
