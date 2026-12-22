@@ -1664,7 +1664,7 @@ class JarvisLive:
             speech_ts = time.monotonic()
 
             async def _reflex():
-                await asyncio.sleep(2.5)
+                await asyncio.sleep(1.2)
                 if gen != self._reflex_gen:
                     return
                 # Model acted on its own — code stands down (no double run).

@@ -672,7 +672,10 @@ def _verify(spec: dict | None, result: Any, tool: str, args: dict,
     if failed:
         return False, f"tool reported failure: {failed}"
     if not spec:
-        return True, ""
+        # Verify-before-answer (2026-12-23): no verifier != done.
+        from core.verify_gate import classify_result
+        gate = classify_result(result, tool=tool, args=args)
+        return gate["done_allowed"], gate["reason"]
     kind = str(spec.get("kind", "")).lower()
     text = str(result or "")
     if kind == "result_contains":
@@ -743,7 +746,7 @@ async def _verify_settled(spec, result, tool, args, pre_url=None,
         return ok, why
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
-        await asyncio.sleep(0.4)
+        await asyncio.sleep(0.25)
         ok, why = _verify(spec, result, tool, args, pre_url=pre_url)
         if ok:
             return ok, ""

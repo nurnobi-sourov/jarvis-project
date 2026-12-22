@@ -245,6 +245,15 @@ def _auto_verify(tool: str, args: dict) -> dict | None:
         return {"kind": "url_contains", "text": "/watch"}
     if action == "press" and str(args.get("key", "")).lower() == "enter":
         return None  # page_contains needs the typed text; planner sets it
+    if action in ("transfer_tabs", "resize_window", "arrange_windows",
+                  "window_layout", "open_profile", "switch_profile",
+                  "arrange_profiles"):
+        return {"kind": "result_contains", "text": "Verified"}
+    if action in ("close_tab", "close_all_tabs"):
+        return {"kind": "result_contains", "text": "Closed"}
+    if action in ("scroll", "back", "forward", "reload", "next_tab",
+                  "prev_tab", "switch_tab", "reopen_tab"):
+        return {"kind": "result_not_empty"}
     return None
 
 

@@ -1248,8 +1248,18 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> s
     import time as _t
 
     want = (profile or "").strip()
-    if not want:
-        return "Specify 'profile' name (e.g. 'trial ai'). Call list_profiles to see all profiles."
+    if not want or want.lower() in ("onno", "other", "another", "অন্য"):
+        # "onno profile e jao": resolve the OTHER profile vs front.
+        profs0 = _read_chromium_profiles(browser)
+        front0 = _match_profile(browser, front_profile_name(browser))
+        others = [p for p in profs0
+                  if not front0 or p["dir"] != front0["dir"]]
+        if len(others) == 1:
+            want = others[0]["display"]
+        else:
+            avail = ", ".join(p["display"] for p in profs0[:12])
+            return (f"FAILED: which profile? Available: {avail}. "
+                    "Name one, e.g. 'trial ai profile e jao'.")
 
     bkey = (browser or "chrome").lower().strip()
     app = app_name(bkey) or "Google Chrome"
@@ -3990,3 +4000,270 @@ def arrange_profiles_side_by_side(browser: str = "chrome",
                 f"side by side 50/50. {tiled} " + " ".join(results))
     return (f"{tiled} Profiles opened: {names[0]} + {names[1]}. "
             + " ".join(results))
+
+
+# ── Cross-profile tab transfer (2026-12-23) ─────────────────────────────
+def _match_profile(browser: str, name: str) -> dict | None:
+    """Fuzzy profile match reusing discovery + garble canonicalisation."""
+    import difflib as _dl
+    want = (name or "").strip()
+    if not want:
+        return None
+    try:
+        from core.brain import canonical_profile
+        want = canonical_profile(want)
+    except Exception:
+        pass
+    norm = lambda s: re.sub(r"[^a-z0-9\u0980-\u09ff]+", " ",
+                            (s or "").lower()).strip()
+    want_n, best, best_score = norm(want), None, 0
+    for p in _read_chromium_profiles(browser):
+        for f in (p["name"], p["shortcut"], p["gaia"], p["email"],
+                  p["display"], p["dir"]):
+            nf = norm(f)
+            if not nf:
+                continue
+            score = 100 if nf == want_n else 70 if want_n in nf else \
+                40 if nf in want_n else 0
+            sk = lambda x: re.sub(r"[^bcdfghjklmnpqrstvwxz0-9]", "", x)
+            if sk(nf) and sk(nf) == sk(want_n):
+                score = max(score, 85)
+            r = _dl.SequenceMatcher(None, nf, want_n).ratio()
+            if r >= 0.72:
+                score = max(score, int(r * 90))
+            if score > best_score:
+                best, best_score = p, score
+    return best if best_score >= 40 else None
+
+
+def _front_window_tabs(browser: str) -> tuple[int, list[dict]]:
+    """(window_id, ordered tabs of FRONT window). AppleScript exposes
+    no pinned flag — pinned state cannot be read this way (honest
+    limit); order is exact."""
+    app = app_name(browser)
+    script = (
+        f'tell application "{app}"\n'
+        '  if (count of windows) = 0 then return "0"\n'
+        '  set w to front window\n'
+        '  set outLines to {(id of w) as text}\n'
+        '  set actId to id of active tab of w\n'
+        '  repeat with t in tabs of w\n'
+        '    set end of outLines to ((title of t) & "|" & (URL of t)'
+        ' & "|" & (((id of t) is actId) as text))\n'
+        '  end repeat\n'
+        '  set AppleScript\'s text item delimiters to linefeed\n'
+        '  set out to outLines as text\n'
+        '  set AppleScript\'s text item delimiters to ""\n'
+        '  return out\n'
+        'end tell')
+    raw = _run_osascript(script, timeout=12.0)
+    lines = raw.splitlines()
+    if not lines:
+        return 0, []
+    try:
+        win_id = int(lines[0].strip())
+    except ValueError:
+        return 0, []
+    tabs = []
+    for line in lines[1:]:
+        parts = line.rsplit("|", 2)
+        if len(parts) == 3:
+            tabs.append({"title": parts[0], "url": parts[1],
+                         "active": parts[2].strip().lower() == "true"})
+    return win_id, tabs
+
+
+def _profile_dir_path(browser: str, profile: dict):
+    from pathlib import Path
+    rel, _ = _PROFILE_ROOTS.get((browser or "chrome").lower().strip(),
+                                _PROFILE_ROOTS["chrome"])
+    return (Path.home() / "Library" / "Application Support" / rel
+            / profile["dir"])
+
+
+def _recently_closed(browser: str, profile: dict,
+                     limit: int) -> tuple[list[dict], str]:
+    """Recover recently-closed candidates from a profile: History DB
+    (copied, never opened in place — Chrome locks it) first, Sessions
+    SNSS byte-scan as fallback. Returns (tabs, honest_source_label)."""
+    from core.tab_transfer import (extract_urls_from_session_bytes,
+                                   recently_closed_from_history)
+    base = _profile_dir_path(browser, profile)
+    hist = base / "History"
+    if hist.exists():
+        try:
+            import shutil
+            import sqlite3
+            import tempfile
+            with tempfile.NamedTemporaryFile(suffix=".sqlite",
+                                             delete=False) as tmp:
+                tmp_path = tmp.name
+            shutil.copyfile(hist, tmp_path)
+            con = sqlite3.connect(f"file:{tmp_path}?mode=ro", uri=True)
+            rows = con.execute(
+                "SELECT url, title, last_visit_time FROM urls "
+                "ORDER BY last_visit_time DESC LIMIT 500").fetchall()
+            con.close()
+            tabs = recently_closed_from_history(rows, limit=limit)
+            if tabs:
+                return tabs, "Chrome History (recent visits, exact closed-window order not stored)"
+        except Exception:
+            pass
+    sess = base / "Sessions"
+    urls: list[str] = []
+    try:
+        files = sorted(sess.glob("Session_*"),
+                       key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in files[:3]:
+            urls += extract_urls_from_session_bytes(
+                f.read_bytes(), limit=limit)
+            if len(urls) >= limit:
+                break
+    except Exception:
+        pass
+    if urls:
+        return ([{"url": u, "title": ""} for u in urls[:limit]],
+                "Chrome session file scan (recovered candidates)")
+    return [], "nothing recoverable in History or session files"
+
+
+def transfer_tabs(browser: str = "chrome", dest_profile: str = "",
+                  source_profile: str = "", scope: str = "all",
+                  close_source: bool = False, limit: int = 20,
+                  limit_explicit: bool = False) -> str:
+    """Move/copy tabs to another Chrome profile, same order, verified.
+
+    Source = named profile's front window, else current front window.
+    Destination opened via open_profile (identity-verified), tabs
+    recreated in a NEW window there in exact order, read back and
+    verified; missing tabs retried once. Source window closes ONLY
+    if verified AND close_source explicitly True. scope=
+    recently_closed recovers from History/session instead of open
+    tabs (user already closed them)."""
+    from core.tab_transfer import (decide_close_source, plan_transfer,
+                                   verify_transfer)
+    app = app_name(browser) or "Google Chrome"
+    profs = _read_chromium_profiles(browser)
+    if len(profs) < 2:
+        return (f"FAILED: only {len(profs)} {app} profile(s) readable; "
+                "tab transfer needs a source and a destination profile.")
+    front_name = front_profile_name(browser)
+    src = _match_profile(browser, source_profile) if source_profile \
+        else _match_profile(browser, front_name)
+    dest = _match_profile(browser, dest_profile) if dest_profile else None
+    if dest_profile and dest is None:
+        avail = ", ".join(p["display"] for p in profs[:12])
+        return (f"FAILED: destination profile '{dest_profile}' not "
+                f"found. Available: {avail}. No tabs touched.")
+    if dest is None:  # "onno profile": the other one, if unambiguous
+        others = [p for p in profs if not src or p["dir"] != src["dir"]]
+        if len(others) != 1:
+            avail = ", ".join(p["display"] for p in profs[:12])
+            return (f"FAILED: which destination profile? Available: "
+                    f"{avail}. No tabs touched.")
+        dest = others[0]
+    if src and dest["dir"] == src["dir"]:
+        return ("FAILED: source and destination are the same profile "
+                f"('{dest['display']}'). No tabs touched.")
+
+    source_win_id, tabs, recovery_note = 0, [], ""
+    if scope == "recently_closed":
+        rec_src = src or profs[0]
+        tabs, recovery_note = _recently_closed(browser, rec_src, limit)
+        if not tabs:
+            return (f"FAILED: recently-closed tabs recover kora gelo na "
+                    f"({recovery_note}). Honest: Chrome may have "
+                    "cleared them. No tabs touched.")
+    else:
+        if source_profile and src:
+            opened = open_profile(browser, profile=src["display"])
+            if opened.startswith("FAILED"):
+                return opened + " Source tabs not captured; nothing moved."
+        source_win_id, tabs = _front_window_tabs(browser)
+        if scope == "single":
+            tabs = [t for t in tabs if t.get("active")] or tabs[:1]
+        if not tabs:
+            return ("FAILED: source window-e kono tab pelam na. "
+                    "Nothing moved.")
+    plan = plan_transfer(tabs)
+    urls = plan["urls"][:limit] if limit_explicit else plan["urls"]
+    if not urls:
+        return (f"FAILED: transferable tab nai — {len(plan['skipped'])} "
+                "internal page (chrome:// etc.) onno profile-e "
+                "recreate kora jay na. Nothing moved.")
+
+    opened = open_profile(browser, profile=dest["display"])
+    if opened.startswith("FAILED"):
+        return opened + " Destination khola gelo na; source untouched."
+    front_after = front_profile_name(browser)
+    if front_after and not _profile_matches(front_after, dest):
+        return (f"FAILED: front window profile '{front_after}', "
+                f"destination '{dest['display']}' na. Wrong profile-e "
+                "tab khulini; source untouched.")
+
+    def _open_all(to_open: list[str]) -> None:
+        lines = [f'tell application "{app}"', "  activate",
+                 f'  set w to make new window with properties '
+                 f'{{URL:"{to_open[0].replace(chr(34), "%22")}"}}']
+        for u in to_open[1:]:
+            lines.append(f'  tell w to make new tab with properties '
+                         f'{{URL:"{u.replace(chr(34), "%22")}"}}')
+        lines.append("end tell")
+        _run_osascript("\n".join(lines), timeout=30.0)
+
+    try:
+        _open_all(urls)
+    except Exception as e:
+        return (f"FAILED: destination-e tab khulte error ({e}). "
+                "Source untouched.")
+    check = {"ok": False, "missing": urls, "matched": 0,
+             "expected": len(urls)}
+    for _poll in range(6):  # fast poll: ALL tabs must land, in order
+        time.sleep(0.4)
+        _wid, dest_tabs = _front_window_tabs(browser)
+        check = verify_transfer(urls, [t["url"] for t in dest_tabs])
+        if check["ok"]:
+            break
+    for _retry in range(2):
+        if check["ok"] or not check["missing"]:
+            break
+        try:  # one recovery pass for missing tabs, appended in order
+            app_lines = [f'tell application "{app}"']
+            for u in check["missing"]:
+                app_lines.append(
+                    f'  tell front window to make new tab with '
+                    f'properties {{URL:"{u.replace(chr(34), "%22")}"}}')
+            app_lines.append("end tell")
+            _run_osascript("\n".join(app_lines), timeout=30.0)
+            for _poll in range(6):
+                time.sleep(0.4)
+                _wid, dest_tabs = _front_window_tabs(browser)
+                check = verify_transfer(urls,
+                                        [t["url"] for t in dest_tabs])
+                if check["ok"]:
+                    break
+        except Exception:
+            pass
+    ensure_window_on_pinned_display(app)
+    skipped_note = (f" {len(plan['skipped'])} internal page skip "
+                    "korechi." if plan["skipped"] else "")
+    rec_note = f" Recovery source: {recovery_note}." if recovery_note \
+        else ""
+    if not check["ok"]:
+        return (f"FAILED: destination-e {check['matched']}/"
+                f"{check['expected']} tab verify holo, baki gula "
+                f"khuleni/redirect hoyeche. Source untouched rekhechi."
+                f"{skipped_note}{rec_note}")
+    closed_note = " Source tab rekhe diyechi (bondho korini)."
+    if decide_close_source(True, close_source) and source_win_id:
+        try:
+            _run_osascript(
+                f'tell application "{app}" to close (first window '
+                f'whose id is {source_win_id})', timeout=10.0)
+            closed_note = " Verified howar por source window bondho korechi."
+        except Exception:
+            closed_note = (" Source bondho korte parini, rekhe "
+                           "diyechi — nije bondho kore nio.")
+    return (f"Verified: {len(urls)} tab '{dest['display']}' profile-e "
+            f"same order-e khulechi, read-back verify hoyeche."
+            f"{skipped_note}{rec_note}{closed_note}")

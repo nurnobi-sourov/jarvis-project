@@ -54,13 +54,16 @@ def _screen(runner) -> Screen | None:
     return None
 
 
-def _set_rect(runner, app: str, rect, window_index: int = 1):
-    """Set + read back. System Events first, app bounds fallback.
-    Returns (actual_rect|None, method, error)."""
-    errors = []
+def _set_rect(runner, app: str, rect, window_index: int = 1,
+              size_first: bool = False):
+    """Set + read back, BOTH methods. Returns (actual|None, method, err).
+    2026-12-23 intermittent 30%/40%: first method returning a clamped
+    rect used to stop the search — now both methods run and the
+    closest read-back wins."""
+    errors, best, best_method = [], None, ""
     for method, script in (
-            ("system-events", wl.applescript_set_and_read(app, rect,
-                                                          window_index)),
+            ("system-events", wl.applescript_set_and_read(
+                app, rect, window_index, size_first=size_first)),
             ("app-bounds", wl.applescript_app_bounds(app, rect,
                                                      window_index))):
         try:
@@ -70,11 +73,19 @@ def _set_rect(runner, app: str, rect, window_index: int = 1):
                 continue
             actual = wl.parse_rect(raw)
             if actual:
-                return actual, method, ""
-            errors.append(f"{method}:unparsable {raw!r}")
+                if wl.verify_bounds(actual, rect)["ok"]:
+                    return actual, method, ""
+                if best is None or _delta(actual, rect) < _delta(best, rect):
+                    best, best_method = actual, method
+            else:
+                errors.append(f"{method}:unparsable {raw!r}")
         except Exception as e:  # noqa: BLE001 - report, try fallback
             errors.append(f"{method}:{e}")
-    return None, "", "; ".join(errors)
+    return best, best_method, "; ".join(errors)
+
+
+def _delta(actual, target) -> int:
+    return sum(abs(int(a) - int(b)) for a, b in zip(actual, target))
 
 
 def resize_window(spec: dict, *, runner=None, screen: Screen | None = None,
@@ -89,18 +100,27 @@ def resize_window(spec: dict, *, runner=None, screen: Screen | None = None,
         return ("FAILED: could not determine the pinned display size; "
                 "window not resized.")
     rect = wl.layout_rect(scr, spec)
-    app = spec.get("app") or ""
-    actual, method, err = _set_rect(runner, app, rect)
-    check = wl.verify_bounds(actual, rect)
-    if actual and not check["ok"]:
-        # One correction pass: some apps clamp then accept on retry, and
-        # position can shift when size changes first. Re-apply exact rect.
-        sleep(0.2)
-        actual2, method2, err2 = _set_rect(runner, app, rect)
-        if actual2:
-            actual, method = actual2, method2 or method
+    # No app named: Chrome first (Jarvis orb/panel is often frontmost,
+    # so "frontmost app" resized the wrong window intermittently),
+    # then frontmost as fallback.
+    apps = [spec["app"]] if spec.get("app") else ["Google Chrome", ""]
+    actual, method, err = None, "", ""
+    check = {"ok": False, "reason": "no read-back"}
+    for attempt in range(4):
+        if check["ok"]:
+            break
+        for app in apps:
+            a, m, e = _set_rect(runner, app, rect,
+                                size_first=bool(attempt % 2))
+            err = e or err
+            if a and (actual is None
+                      or _delta(a, rect) < _delta(actual, rect)):
+                actual, method = a, m
             check = wl.verify_bounds(actual, rect)
-            err = err2 or err
+            if check["ok"]:
+                break
+        if not check["ok"] and attempt < 3:
+            sleep(0.15)
     label = wl.describe(spec, rect)
     if check["ok"]:
         return (f"Verified window resize: {label}, actual "
@@ -131,12 +151,16 @@ def arrange_windows(spec: dict, *, runner=None,
     for i, rect in enumerate(rects, start=1):
         actual, method, err = _set_rect(runner, app, rect, window_index=i)
         check = wl.verify_bounds(actual, rect)
-        if actual and not check["ok"]:
-            sleep(0.2)
-            actual2, _m, _e = _set_rect(runner, app, rect, window_index=i)
-            if actual2:
-                actual = actual2
-                check = wl.verify_bounds(actual, rect)
+        for _pass in range(3):
+            if check["ok"]:
+                break
+            sleep(0.15)
+            a2, _m, _e = _set_rect(runner, app, rect, window_index=i,
+                                   size_first=bool(_pass % 2))
+            if a2 and (actual is None
+                       or _delta(a2, rect) < _delta(actual, rect)):
+                actual = a2
+            check = wl.verify_bounds(actual, rect)
         if check["ok"]:
             done.append(f"window {i} {actual[2]}x{actual[3]} "
                         f"at ({actual[0]},{actual[1]})")

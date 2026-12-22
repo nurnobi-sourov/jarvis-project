@@ -586,6 +586,35 @@ def fast_plan(goal: str, tool_names: set[str] | None = None) -> list[dict] | Non
     try:  # 25-bag garble: Child AI/Jal.A/Advertisers -> trial ai
         from core.brain import repair_command, wants_two_profile_split
         g = repair_command(g)
+        # Cross-profile tab transfer (2026-12-23): deterministic, brain
+        # reflex runs it even if the Live model only talks.
+        from core.tab_transfer import parse_tab_transfer
+        _tt = parse_tab_transfer(g)
+        if _tt:
+            return [{"id": 1, "verb": "transfer tabs to profile",
+                     "tool": "browser_control",
+                     "args": {"action": "transfer_tabs",
+                              "browser": "chrome",
+                              "profile": _tt["dest"],
+                              "source": _tt["source"],
+                              "scope": _tt["scope"],
+                              "close_source": _tt["close_source"],
+                              "limit": _tt["limit"],
+                              "limit_explicit": _tt["limit_explicit"]},
+                     "deps": [], "timeout_s": None,
+                     "verify": {"kind": "result_contains",
+                                "text": "Verified"}}]
+        from core.tab_transfer import parse_profile_switch
+        _ps = parse_profile_switch(g)
+        if _ps is not None:
+            return [{"id": 1, "verb": "switch chrome profile",
+                     "tool": "browser_control",
+                     "args": {"action": "open_profile",
+                              "browser": "chrome",
+                              "profile": _ps["profile"]},
+                     "deps": [], "timeout_s": None,
+                     "verify": {"kind": "result_contains",
+                                "text": "Verified"}}]
         if wants_two_profile_split(g):
             return [{"id": 1, "verb": "arrange two profiles 50/50",
                      "tool": "browser_control",

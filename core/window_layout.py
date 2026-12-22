@@ -53,7 +53,12 @@ _WORD_NUM = {
     "eighty": 80, "ashi": 80, "আশি": 80,
     "ninety": 90, "nobboi": 90, "নব্বই": 90,
     "hundred": 100, "eksho": 100, "একশো": 100, "ek sho": 100,
-    "thirty three": 33, "tetrish": 33,
+    "thirty three": 33, "tetrish": 33, "tharti": 30, "forti": 40,
+    "ponero": 15, "পনেরো": 15, "poitirish": 35, "পঁয়ত্রিশ": 35,
+    "poitallish": 45, "পঁয়তাল্লিশ": 45, "ponchanno": 55, "পঞ্চান্ন": 55,
+    "poishotti": 65, "পঁয়ষট্টি": 65, "pochattor": 75, "pochashi": 85,
+    "পঁচাশি": 85, "pochanobboi": 95, "পঁচানব্বই": 95, "kuri": 20,
+    "কুড়ি": 20, "chollish": 40, "pachattor": 75,
     "sixty six": 66, "sixty seven": 67,
 }
 
@@ -92,13 +97,13 @@ def _negated(t: str) -> bool:
 
 def _percent(t: str):
     """Percent value from digits or spoken words, else None."""
-    m = re.search(r"(\d{1,3})\s*(?:%|percent|parcent|persent|পার্সেন্ট|"
+    m = re.search(r"(\d{1,3})\s*(?:%|percent|parcent|persent|parsent|parsen|persan|shotangsho|পার্সেন্ট|"
                   r"শতাংশ)", t)
     if m:
         v = int(m.group(1))
         return v if 5 <= v <= 100 else None
     for word in sorted(_WORD_NUM, key=len, reverse=True):
-        if re.search(rf"(?:^|\s){re.escape(word)}\s*(?:%|percent|parcent|"
+        if re.search(rf"(?:^|\s){re.escape(word)}\s*(?:%|percent|parcent|parsent|persan|shotangsho|"
                      rf"persent|পার্সেন্ট|শতাংশ)", t):
             return _WORD_NUM[word]
     return None
@@ -134,7 +139,7 @@ def parse_window_command(text: str) -> dict | None:
         "window", "উইন্ডো", "screen", "স্ক্রিন", "display", "ডিসপ্লে",
         "profile", "প্রোফাইল", "chrome", "ক্রোম", "browser", "ব্রাউজার",
         "half", "ordhek", "অর্ধেক", "fullscreen", "full screen", "%",
-        "percent", "পার্সেন্ট"))
+        "percent", "parsent", "পার্সেন্ট"))
 
     # Two/three windows side by side (profiles or windows).
     two = bool(re.search(
@@ -297,7 +302,8 @@ def _esc(s: str) -> str:
     return str(s).replace("\\", "\\\\").replace('"', '\\"')
 
 
-def applescript_set_and_read(app: str, rect, window_index: int = 1) -> str:
+def applescript_set_and_read(app: str, rect, window_index: int = 1,
+                             size_first: bool = False) -> str:
     """Set position+size via System Events (Accessibility) and read back
     in the SAME script. Returns 'x,y,w,h' or 'ERR:...'. Empty app =
     frontmost application process."""
@@ -314,8 +320,11 @@ def applescript_set_and_read(app: str, rect, window_index: int = 1) -> str:
         + 'tell application "System Events"\n'
         + f'  tell {proc}\n'
         + f'    if (count of windows) < {idx} then return "ERR:no-window"\n'
-        + f'    set position of window {idx} to {{{x}, {y}}}\n'
-        + f'    set size of window {idx} to {{{w}, {h}}}\n'
+        + (f'    set size of window {idx} to {{{w}, {h}}}\n'
+           f'    set position of window {idx} to {{{x}, {y}}}\n'
+           if size_first else
+           f'    set position of window {idx} to {{{x}, {y}}}\n'
+           f'    set size of window {idx} to {{{w}, {h}}}\n')
         + '    delay 0.15\n'
         + f'    set p to position of window {idx}\n'
         + f'    set s to size of window {idx}\n'

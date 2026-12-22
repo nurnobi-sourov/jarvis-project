@@ -2264,6 +2264,7 @@ _NO_CONSENT_ACTIONS = {
     "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
     "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video", "skip_ad", "auto_skip_ads",
     "open_profile", "switch_profile", "list_profiles", "arrange_profiles",
+    "transfer_tabs",
     "resize_window", "arrange_windows", "window_layout",
     # settings / prefs that only touch JARVIS's own config
     "set_pref", "get_prefs", "clear_prefs", "trust_me",
@@ -2389,6 +2390,7 @@ _APPLESCRIPT_ACTIONS = {
     "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
     "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video", "skip_ad", "auto_skip_ads",
     "open_profile", "switch_profile", "list_profiles", "arrange_profiles",
+    "transfer_tabs",
     "resize_window", "arrange_windows", "window_layout",
     # DOM core (rebuilt eyes/hands): structured snapshot + identity actions
     "dom_snapshot", "dom_click", "dom_type", "dom_select", "dom_wait",
@@ -2483,6 +2485,15 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
         if action == "arrange_profiles":
             return _macchrome.arrange_profiles_side_by_side(
                 name, profiles=params.get("profile") or params.get("text") or "")
+        if action == "transfer_tabs":
+            return _macchrome.transfer_tabs(
+                name,
+                dest_profile=params.get("profile") or params.get("dest") or "",
+                source_profile=params.get("source") or "",
+                scope=params.get("scope") or "all",
+                close_source=bool(params.get("close_source")),
+                limit=int(params.get("limit") or 20),
+                limit_explicit=bool(params.get("limit_explicit")))
         if action in ("open_profile", "switch_profile"):
             return _macchrome.open_profile(
                 name,
@@ -2952,6 +2963,22 @@ def browser_control(
         # Skydive-window: exact size, read-back verified, honest FAILED.
         from actions.window_control import window_control as _wc
         result = _wc(params)
+        _log(player, result)
+        return result
+
+    if action == "transfer_tabs":
+        if _OS == "Darwin" and _macchrome is not None:
+            result = _macchrome.transfer_tabs(
+                browser or "chrome",
+                dest_profile=params.get("profile") or params.get("dest") or "",
+                source_profile=params.get("source") or "",
+                scope=params.get("scope") or "all",
+                close_source=bool(params.get("close_source")),
+                limit=int(params.get("limit") or 20),
+                limit_explicit=bool(params.get("limit_explicit")))
+        else:
+            result = ("FAILED: tab transfer ekhon shudhu macOS Chrome-e "
+                      "chole. No tabs touched.")
         _log(player, result)
         return result
 
