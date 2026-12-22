@@ -1454,6 +1454,45 @@ def new_tab(browser: str, url: str = "") -> str:
     return f"Opened new tab in {app}" + (f" at {url}" if url else ".")
 
 
+def _incognito_script(app: str, url: str = "") -> str:
+    """AppleScript that opens a REAL incognito window and verifies its mode.
+    Pure builder so the script shape is unit-testable off macOS."""
+    safe = (url or "").replace('"', "%22")
+    lines = [
+        f'tell application "{app}"',
+        "  reopen",
+        "  activate",
+        '  set w to make new window with properties {mode:"incognito"}',
+    ]
+    if safe:
+        lines.append(f'  set URL of active tab of w to "{safe}"')
+    lines += [
+        "  return mode of w",
+        "end tell",
+    ]
+    return "\n".join(lines)
+
+
+def new_incognito_window(browser: str, url: str = "") -> str:
+    """Open a verified incognito/private window. Previously the incognito
+    parameter existed in the tool schema but no code read it, so Jarvis
+    opened a normal tab while telling the user incognito was on (18-bag).
+    Returns an honest failure string instead of claiming success."""
+    app = app_name(browser)
+    if not app:
+        return f"Incognito failed: unsupported browser {browser!r}."
+    _ensure_running(browser)
+    try:
+        mode = _run_osascript(_incognito_script(app, url), timeout=15.0).strip()
+    except Exception as e:
+        return (f"Incognito failed in {app}: {e}. A normal tab was NOT "
+                "opened instead — tell the user incognito could not open.")
+    if mode.lower() != "incognito":
+        return (f"Incognito failed in {app}: window mode is {mode!r}, not "
+                "incognito. Do NOT tell the user incognito is on.")
+    return f"Opened incognito window in {app}" + (f" at {url}." if url else ".")
+
+
 def close_tab(browser: str, index: int | None = None) -> str:
     """Close a tab in the user's real browser.
     If `index` is provided (matching list_tabs() flat index), close THAT exact

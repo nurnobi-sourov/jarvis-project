@@ -84,6 +84,7 @@ from core                      import audio_devices
 from core                      import tasks as agent_tasks
 from core                      import planner as agent_planner
 from core                      import agent_cursor
+from core                      import tool_fallback
 from core                      import journal as agent_journal
 from core                      import reflection as agent_reflection
 from core                      import vectors as agent_vectors
@@ -697,6 +698,8 @@ class JarvisLive:
         self._in_tool_call         = False
         self._tool_results_for_fallback: list[str] = []
         self._assistant_audio_since_tool = False
+        self._assistant_text_since_tool = ""
+        self._fallback_watchdog_gen = 0
         # Transcript-driven mouth shapes for the avatar. Fed from the receive
         # loop as words arrive, drained by the playback loop against the audio.
         self._visemes              = VisemeStream()
@@ -991,6 +994,13 @@ class JarvisLive:
         orthogonally to the voice turn, and letting it steer the model from
         the outside is a footgun the planner should not reach for.
         """
+        agent_cursor.begin_activity()
+        try:
+            return await self._agent_dispatch_inner(tool, args)
+        finally:
+            agent_cursor.end_activity()
+
+    async def _agent_dispatch_inner(self, tool: str, args: dict) -> str:
         loop = asyncio.get_event_loop()
         if tool.startswith("mcp__") and self._mcp.has(tool):
             return await loop.run_in_executor(
@@ -1514,17 +1524,24 @@ class JarvisLive:
 
     async def _execute_tool(self, fc) -> types.FunctionResponse:
         self._in_tool_call = True
+        # Central cursor lease: EVERY tool shows the JARVIS cursor while it
+        # works, not only browser/computer handlers that opted in. A long
+        # web_search previously ran with no visible sign of work at all.
+        _cursor_lease = fc.name not in ("save_memory",)
+        if _cursor_lease:
+            agent_cursor.begin_activity()
         try:
             result = await self._execute_tool_inner(fc)
             try:
                 payload = result.response or {}
                 if isinstance(payload, dict) and not payload.get("silent"):
-                    summary = str(payload.get("result") or "").strip()
+                    summary = tool_fallback.clean_summary(
+                        fc.name, payload.get("result"))
                     if summary:
-                        self._tool_results_for_fallback.append(
-                            f"{fc.name}: {summary[:240]}"
-                        )
+                        self._tool_results_for_fallback.append(summary)
                         self._assistant_audio_since_tool = False
+                        self._assistant_text_since_tool = ""
+                        self._arm_fallback_watchdog()
                 try:
                     from core import context_buffer as _cb_tool
                     _args_short = json.dumps(dict(fc.args or {}), ensure_ascii=False)[:180]
@@ -1542,6 +1559,47 @@ class JarvisLive:
             return result
         finally:
             self._in_tool_call = False
+            if _cursor_lease:
+                agent_cursor.end_activity()
+
+    def _arm_fallback_watchdog(self) -> None:
+        """Backstop: if the model never voices a finished tool result
+        (no turn_complete, or the user repeats himself first), report it
+        after a short grace period instead of losing the answer."""
+        self._fallback_watchdog_gen += 1
+        gen = self._fallback_watchdog_gen
+
+        async def _watch():
+            await asyncio.sleep(7.0)
+            if gen != self._fallback_watchdog_gen:
+                return
+            self._report_pending_tool_results()
+
+        try:
+            asyncio.get_running_loop().create_task(_watch())
+        except RuntimeError:
+            pass
+
+    def _report_pending_tool_results(self) -> bool:
+        if not tool_fallback.should_report(
+                self._tool_results_for_fallback,
+                self._assistant_text_since_tool):
+            return False
+        results = "\n".join(self._tool_results_for_fallback[-6:])
+        self._tool_results_for_fallback.clear()
+        self._assistant_audio_since_tool = False
+        self._assistant_text_since_tool = ""
+        self.ui.write_log("SYS: Action finished; preparing a spoken result.")
+        self.plugin_say(
+            "Your previous computer task has finished but you have not yet "
+            "replied to the user. Answer the user's last request NOW in one "
+            "or two brief sentences in the user's language, based only on "
+            "these tool results. If a price/figure is in them, say it. Be "
+            "honest if a result is incomplete or failed. Do not run tools, "
+            "do not re-search.\n\n"
+            f"Tool results:\n{results}"
+        )
+        return True
 
     async def _execute_tool_inner(self, fc) -> types.FunctionResponse:
         name = fc.name
@@ -2503,6 +2561,7 @@ class JarvisLive:
                             # twice AND made the avatar mouth it twice.
                             if txt and not _is_repeat_chunk(txt, out_buf):
                                 out_buf.append(txt)
+                                self._assistant_text_since_tool += txt + " "
                                 # Hand the words to the mouth as they arrive, so
                                 # the avatar can form the consonants the audio
                                 # alone cannot show. Pure string work — it adds
@@ -2651,33 +2710,20 @@ class JarvisLive:
                                         "text": full_out,
                                         "ts": datetime.now().isoformat(),
                                     }))
-                            if (not full_in
-                                    and not self._assistant_audio_since_tool
-                                    and not getattr(response, "tool_call", None)
-                                    and self._tool_results_for_fallback):
-                                # Some Live turns close after a successful tool
-                                # response without generating any user-facing
-                                # audio. Start a clean follow-up turn so the user
-                                # gets a concise spoken completion or blocker.
-                                results = "\n".join(
-                                    self._tool_results_for_fallback[-6:]
-                                )
-                                self._tool_results_for_fallback.clear()
-                                self._assistant_audio_since_tool = False
-                                self.ui.write_log(
-                                    "SYS: Action finished; preparing a spoken result."
-                                )
-                                self.plugin_say(
-                                    "Your previous computer task has finished but "
-                                    "you have not yet replied to the user. In one "
-                                    "brief sentence, report the outcome based only "
-                                    "on these tool results. Be honest if a result "
-                                    "is incomplete or failed. Do not run tools.\n\n"
-                                    f"Tool results:\n{results}"
-                                )
-                            else:
-                                self._tool_results_for_fallback.clear()
-                                self._assistant_audio_since_tool = False
+                            # Some Live turns close after a successful tool
+                            # response without generating any user-facing
+                            # answer (18-bag: search result in panel, silence,
+                            # user repeats himself). The user speaking again
+                            # must NOT discard the pending result, and a short
+                            # acknowledgement is not the answer. Only a
+                            # substantive spoken reply clears it; the watchdog
+                            # covers turns that never complete.
+                            if not getattr(response, "tool_call", None):
+                                if not self._report_pending_tool_results():
+                                    if len(self._assistant_text_since_tool.strip()) >= 35:
+                                        self._tool_results_for_fallback.clear()
+                                        self._assistant_audio_since_tool = False
+                                        self._assistant_text_since_tool = ""
                             out_buf = []
 
                             if self._vision_close_pending:

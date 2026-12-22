@@ -155,6 +155,8 @@ class _AgentCursorOverlay(QWidget):
         self._native_window = None
         self._click_through_warning_logged = False
         self._agent_active = False
+        self._small_mode = False  # click-through failed: badge-sized window
+        self._follow_ticks = 0
 
         self._move_sig.connect(self._animate_to)
         self._activity_sig.connect(self._set_agent_active)
@@ -186,32 +188,48 @@ class _AgentCursorOverlay(QWidget):
             # alone never showed the overlay — only move_to() did — so
             # browser/autopilot work (which never calls move_to) ran with
             # no visible JARVIS cursor at all.
+            os_pos = QCursor.pos()
             if not self.isVisible():
-                os_pos = QCursor.pos()
                 self._pos = QPointF(os_pos.x() - self._desktop.x(),
                                     os_pos.y() - self._desktop.y())
                 self._target = QPointF(self._pos)
                 self.show()
                 if not self._enable_native_click_through():
-                    self._agent_active = False
-                    self._hide_cursor()
-                    return
-                if _OS == "Darwin" and self._native_window is not None:
-                    try:
-                        self._native_window.orderFrontRegardless()
-                    except Exception:
-                        pass
-                else:
-                    self.raise_()
+                    # Never swallow clicks with a desktop-sized overlay, but
+                    # never vanish either: shrink to a badge-sized window that
+                    # follows the pointer (worst case it covers 100x68 px).
+                    self._small_mode = True
+                    self._place_small_window()
                 self.update()
+            # Re-front on EVERY activity start, not just first show: Chrome
+            # coming forward can bury/hide the panel between actions.
+            self._front()
             self._follow_timer.start()
         else:
             self._follow_timer.stop()
             if self.isVisible():
-                # Linger briefly so the user sees where the action ended.
-                self._hide_timer.start(700)
+                # Linger so the user sees where the action ended and the
+                # badge survives short gaps between chained tool calls.
+                self._hide_timer.start(3000)
+
+    def _front(self) -> None:
+        if _OS == "Darwin" and self._native_window is not None:
+            try:
+                self._native_window.orderFrontRegardless()
+            except Exception:
+                pass
+        else:
+            self.raise_()
+
+    def _place_small_window(self) -> None:
+        self.setGeometry(int(self._desktop.x() + self._pos.x()) - 10,
+                         int(self._desktop.y() + self._pos.y()) - 10,
+                         100, 68)
 
     def _follow_os_cursor(self) -> None:
+        self._follow_ticks += 1
+        if self._follow_ticks % 20 == 0:
+            self._front()  # Chrome activation can hide the panel mid-task
         if not self._agent_active or not self.isVisible():
             return
         if self._frame_timer.isActive():
@@ -224,7 +242,11 @@ class _AgentCursorOverlay(QWidget):
         old = self._cursor_rect(self._pos)
         self._pos = pos
         self._target = QPointF(pos)
-        self.update(old.united(self._cursor_rect(self._pos)))
+        if self._small_mode:
+            self._place_small_window()
+            self.update()
+        else:
+            self.update(old.united(self._cursor_rect(self._pos)))
 
     def _enable_native_click_through(self) -> bool:
         """Make the macOS overlay ignore real OS mouse events.
@@ -249,6 +271,12 @@ class _AgentCursorOverlay(QWidget):
                 # Float above Chrome & fullscreen spaces (NSStatusWindowLevel + 1 = 26)
                 native_window.setLevel_(26)
                 native_window.setCollectionBehavior_((1 << 0) | (1 << 8))
+                # Qt Tool windows are NSPanels: by default they HIDE when the
+                # app deactivates — i.e. exactly when Chrome comes forward and
+                # the user is watching the work. That made the JARVIS cursor
+                # (and pill) invisible during every browser task.
+                native_window.setHidesOnDeactivate_(False)
+                native_window.setCanHide_(False)
             except Exception:
                 pass
             if not native_window.ignoresMouseEvents():
@@ -315,8 +343,7 @@ class _AgentCursorOverlay(QWidget):
             # separate, labelled cursor next to it, not a replacement.
             self.show()
         if not self._enable_native_click_through():
-            self._hide_cursor()
-            return
+            self._small_mode = True
         if was_visible:
             origin = QPointF(self._pos)
         else:
@@ -337,13 +364,9 @@ class _AgentCursorOverlay(QWidget):
         self._duration = min(0.45, max(0.0, duration))
         # On macOS, calling Qt's self.raise_() activates the entire Python app
         # and pulls MainWindow in front of Chrome! Use orderFrontRegardless() instead.
-        if _OS == "Darwin" and self._native_window is not None:
-            try:
-                self._native_window.orderFrontRegardless()
-            except Exception:
-                pass
-        else:
-            self.raise_()
+        if self._small_mode:
+            self._place_small_window()
+        self._front()
         if self._duration <= 0.01:
             self._pos = QPointF(self._target)
             self._frame_timer.stop()
@@ -352,8 +375,11 @@ class _AgentCursorOverlay(QWidget):
         if self._agent_active:
             self._hide_timer.stop()
         else:
-            self._hide_timer.start(max(1500, int(self._duration * 1000) + 1400))
-        self.update(old.united(self._cursor_rect(self._pos)))
+            self._hide_timer.start(max(3000, int(self._duration * 1000) + 1400))
+        if self._small_mode:
+            self.update()
+        else:
+            self.update(old.united(self._cursor_rect(self._pos)))
 
     @staticmethod
     def _cursor_rect(pos: QPointF) -> QRect:
@@ -368,7 +394,11 @@ class _AgentCursorOverlay(QWidget):
             self._start.x() + (self._target.x() - self._start.x()) * eased,
             self._start.y() + (self._target.y() - self._start.y()) * eased,
         )
-        self.update(old.united(self._cursor_rect(self._pos)))
+        if self._small_mode:
+            self._place_small_window()
+            self.update()
+        else:
+            self.update(old.united(self._cursor_rect(self._pos)))
         if t >= 1.0:
             self._frame_timer.stop()
 
@@ -376,13 +406,17 @@ class _AgentCursorOverlay(QWidget):
         if self._agent_active:
             return
         self._frame_timer.stop()
+        self._follow_timer.stop()
         self.hide()
+        if self._small_mode:
+            self._small_mode = False
+            self.setGeometry(self._desktop)
         self._show_native_cursor()
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.translate(self._pos)
+        painter.translate(QPointF(10, 10) if self._small_mode else self._pos)
         painter.setPen(Qt.PenStyle.NoPen)
         # Bright neon-cyan halo so the dedicated JARVIS cursor stands out on dark & light screens
         painter.setBrush(QColor(0, 229, 255, 72))
@@ -489,6 +523,11 @@ class _FloatingControlPill(QWidget):
                 if nw is not None:
                     nw.setLevel_(25)
                     nw.setCollectionBehavior_((1 << 0) | (1 << 8))
+                    # NSPanel default hides on app deactivation (Chrome
+                    # frontmost) — the pill must stay visible over Chrome.
+                    nw.setHidesOnDeactivate_(False)
+                    nw.setCanHide_(False)
+                    nw.orderFrontRegardless()
             except Exception:
                 pass
 

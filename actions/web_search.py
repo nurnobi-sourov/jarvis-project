@@ -89,7 +89,7 @@ def _gemini_search(query: str) -> str:
     try:
         response = gemini.call(query, tier=gemini.SEARCH,
                                config={"tools": [{"google_search": {}}]},
-                               timeout_ms=30_000)
+                               timeout_ms=15_000)
         if response is None:
             raise RuntimeError("every Gemini model on the ladder failed")
     except Exception as e:
@@ -165,17 +165,32 @@ def _ddg_news(query: str, max_results: int = 8) -> list[dict]:
     return results
 
 
+def _clean_url(url: str) -> str:
+    """Keep only scheme+host+short path. Search backends return redirect
+    URLs with 100+ char tokens; feeding those to the Live model filled its
+    context with gibberish and buried the actual answer (18-bag panel)."""
+    url = (url or "").strip()
+    if len(url) <= 90:
+        return url
+    from urllib.parse import urlparse
+    try:
+        u = urlparse(url)
+        return f"{u.scheme}://{u.netloc}{u.path[:40]}"
+    except Exception:
+        return url[:90]
+
+
 def _format_ddg(query: str, results: list[dict]) -> str:
     if not results:
         return f"No results found for: {query}"
 
     lines = [f"Search results for: {query}\n"]
     for i, r in enumerate(results, 1):
-        if r.get("title"):   lines.append(f"{i}. {r['title']}")
-        if r.get("snippet"): lines.append(f"   {r['snippet']}")
-        if r.get("url"):     lines.append(f"   Source: {r['url']}")
+        if r.get("title"):   lines.append(f"{i}. {r['title'][:160]}")
+        if r.get("snippet"): lines.append(f"   {r['snippet'][:320]}")
+        if r.get("url"):     lines.append(f"   Source: {_clean_url(r['url'])}")
         lines.append("")
-    return "\n".join(lines).strip()
+    return "\n".join(lines).strip()[:3000]
 
 
 def _format_news(query: str, results: list[dict]) -> str:
@@ -240,10 +255,100 @@ def _gemini_headlines(n: int = 5) -> tuple[list[str], str]:
 
 # ── Modes ──────────────────────────────────────────────────────────────────────
 
-def _search(query: str) -> str:
-    """Default search — Gemini grounded, DDG fallback."""
+_STOCK_TICKERS = {
+    "nvidia": "NVDA", "apple": "AAPL", "microsoft": "MSFT", "tesla": "TSLA",
+    "amazon": "AMZN", "google": "GOOGL", "alphabet": "GOOGL", "meta": "META",
+    "facebook": "META", "netflix": "NFLX", "amd": "AMD", "intel": "INTC",
+    "openai": None, "bitcoin": "BTCUSD", "ethereum": "ETHUSD",
+}
+
+
+def _stock_ticker(query: str) -> str | None:
+    """Ticker for a share/stock-price query, else None. Explicit $NVDA or
+    'NVDA stock' wins; known company names map directly."""
+    import re
+    q = (query or "").lower()
+    if not any(w in q for w in ("stock", "share", "ticker", "nasdaq", "nyse")):
+        return None
+    m = re.search(r"\$([A-Za-z]{1,5})\b", query or "")
+    if m:
+        return m.group(1).upper()
+    for name, ticker in _STOCK_TICKERS.items():
+        if name in q:
+            return ticker
+    m = re.search(r"\b([A-Z]{2,5})\b", query or "")
+    return m.group(1) if m else None
+
+
+def _parse_stooq_csv(csv_text: str, ticker: str) -> str | None:
+    """Parse stooq quote CSV into a one-line answer. Pure/testable."""
+    lines = [ln.strip() for ln in (csv_text or "").splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return None
+    cols = lines[1].split(",")
+    if len(cols) < 7 or cols[6] in ("N/D", ""):
+        return None
+    symbol, date, _time, open_, _high, _low, close = cols[:7]
     try:
-        return _gemini_search(query)
+        close_f, open_f = float(close), float(open_)
+    except ValueError:
+        return None
+    change = close_f - open_f
+    pct = (change / open_f * 100) if open_f else 0.0
+    return (f"{ticker} stock price: ${close_f:,.2f} "
+            f"({change:+.2f}, {pct:+.2f}% vs open ${open_f:,.2f}) "
+            f"as of {date}. Source: stooq.com quote for {symbol}.")
+
+
+def _stock_quote(query: str) -> str | None:
+    """Fast direct quote (<~2s) instead of Gemini-grounded search (up to
+    30s, then stale DDG snippets — the 18-bag Nvidia failure)."""
+    ticker = _stock_ticker(query)
+    if not ticker:
+        return None
+    # Yahoo chart API first (fast, no key); stooq CSV as backup. Both are
+    # hard-bounded so a dead source cannot stall the answer.
+    try:
+        import requests
+        ysym = ticker.replace("USD", "-USD") if ticker.endswith("USD") and len(ticker) > 5 else ticker
+        r = requests.get(
+            f"https://query1.finance.yahoo.com/v8/finance/chart/{ysym}",
+            params={"interval": "1d", "range": "1d"},
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=4,
+        )
+        if r.ok:
+            meta = (r.json()["chart"]["result"][0] or {}).get("meta") or {}
+            price = meta.get("regularMarketPrice")
+            if price:
+                pct = meta.get("regularMarketChangePercent")
+                pct_txt = f" ({pct:+.2f}% today)" if isinstance(pct, (int, float)) else ""
+                return (f"{ticker} stock price: ${float(price):,.2f}{pct_txt}. "
+                        f"Source: Yahoo Finance quote for {ticker}.")
+    except Exception as e:
+        print(f"[WebSearch] Yahoo quote failed ({e}) — trying stooq")
+    try:
+        import requests
+        sym = ticker.lower() if ticker.endswith("USD") and len(ticker) > 5 else ticker.lower() + ".us"
+        r = requests.get(
+            "https://stooq.com/q/l/",
+            params={"s": sym, "f": "sd2t2ohlcv", "h": "", "e": "csv"},
+            timeout=3,
+        )
+        if r.ok:
+            return _parse_stooq_csv(r.text, ticker)
+    except Exception as e:
+        print(f"[WebSearch] stock quote failed ({e}) — falling back to search")
+    return None
+
+
+def _search(query: str) -> str:
+    """Default search — stock quote fast path, Gemini grounded, DDG fallback."""
+    quote = _stock_quote(query)
+    if quote:
+        return quote
+    try:
+        return _gemini_search(query)[:3000]
     except Exception as e:
         _log_gemini_failure("Gemini search", e)
         results = _ddg_search(query)
@@ -303,6 +408,10 @@ def _research(query: str) -> str:
 
 def _price(query: str) -> str:
     """Product price lookup — searches for current market prices."""
+    quote = _stock_quote(query if any(
+        w in query.lower() for w in ("stock", "share")) else f"{query} stock")
+    if quote:
+        return quote
     price_query = f"current price of {query} — how much does it cost today"
     try:
         return _gemini_search(price_query)

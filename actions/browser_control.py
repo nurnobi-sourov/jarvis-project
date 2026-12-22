@@ -736,7 +736,7 @@ _MAC_APP_NAMES: dict[str, str] = {
 _WIN_EXE_HINTS: dict[str, str] = {"chrome": "chrome", "edge": "msedge"}
 
 
-def _open_native(url: str, browser_name: Optional[str]) -> str:
+def _open_native(url: str, browser_name: Optional[str], incognito: bool = False) -> str:
     """
     Opens the user's REAL browser normally — with their own profile,
     logged-in accounts and extensions. No automation attaches, so an
@@ -761,7 +761,10 @@ def _open_native(url: str, browser_name: Optional[str]) -> str:
         if _OS == "Darwin":
             app = _MAC_APP_NAMES.get(name)
             if app:
-                cmd = ["open", "-a", app] + ([url] if url else [])
+                cmd = ["open", "-a", app]
+                if incognito:
+                    cmd += ["--args", "--incognito"]
+                cmd += [url] if url else []
                 try:
                     subprocess.run(cmd, check=True, timeout=10)
                     return f"Opened in {name}: {url}" if url else f"Opened {name}."
@@ -777,8 +780,9 @@ def _open_native(url: str, browser_name: Optional[str]) -> str:
                 exe = _find_exe_windows(_WIN_EXE_HINTS.get(name, name))
         if exe:
             try:
+                _args = [exe] + (["--incognito"] if incognito else []) + ([url] if url else [])
                 subprocess.Popen(
-                    [exe, url] if url else [exe],
+                    _args,
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 )
                 return f"Opened in {name}: {url}" if url else f"Opened {name}."
@@ -2804,6 +2808,11 @@ def browser_control(
     elif action in ("go_forward", "navigate_forward", "page_forward"):
         action = "forward"
         params["action"] = "forward"
+    elif action in ("incognito", "private_window", "open_incognito",
+                    "new_incognito_window", "private_tab"):
+        action = "new_tab"
+        params["action"] = "new_tab"
+        params["incognito"] = True
     elif action in ("stop_scrolling", "stop_auto_scroll"):
         action = "stop_scroll"
         params["action"] = "stop_scroll"
@@ -3112,6 +3121,25 @@ def browser_control(
     # opens here. The only exception: if an automation flow is already running,
     # navigation continues in that window (so multi-step tasks aren't split).
     if action in ("go_to", "search", "new_tab"):
+        if params.get("incognito"):
+            # Explicit user request only (schema says so). Actually open a
+            # verified incognito window — this flag was previously declared
+            # but never read, so a normal tab opened while Jarvis claimed
+            # incognito was on.
+            if action == "search":
+                eng = (params.get("engine") or "google").lower()
+                base = _SEARCH_ENGINES.get(eng, _SEARCH_ENGINES["google"])
+                inc_url = base + (params.get("query") or "").replace(" ", "+")
+            else:
+                inc_url = (params.get("url") or "").strip()
+            if _OS == "Darwin" and _macchrome is not None:
+                result = _macchrome.new_incognito_window(
+                    browser or "chrome",
+                    _normalize_url(inc_url) if inc_url else "")
+            else:
+                result = _open_native(inc_url, browser, incognito=True)
+            _log(player, result)
+            return result
         if params.get("profile") and _OS == "Darwin" and _macchrome is not None:
             if action == "search":
                 eng = (params.get("engine") or "google").lower()
