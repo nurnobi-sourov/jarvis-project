@@ -1145,6 +1145,29 @@ def _read_chromium_profiles(browser: str = "chrome") -> list[dict]:
             "email": email,
             "display": " — ".join(dict.fromkeys(label_parts)) or dir_name,
         })
+    # 25-bag: info_cache listed only 'ns nasim'/'Abbusshop' — trial ai
+    # missing. Merge every profile dir's Preferences name too.
+    try:
+        root = Path.home() / "Library" / "Application Support" / rel
+        seen = {p["dir"] for p in profiles}
+        for d in sorted(root.iterdir()):
+            if not d.is_dir() or d.name in seen:
+                continue
+            if d.name != "Default" and not d.name.startswith("Profile"):
+                continue
+            nm = ""
+            try:
+                pref = json.loads((d / "Preferences").read_text(
+                    encoding="utf-8", errors="ignore"))
+                nm = str(((pref.get("profile") or {}).get("name"))
+                         or "").strip()
+            except Exception:
+                pass
+            profiles.append({"dir": d.name, "name": nm, "gaia": "",
+                             "shortcut": "", "email": "",
+                             "display": nm or d.name})
+    except Exception:
+        pass
     return sorted(profiles, key=lambda p: (0 if p["dir"] == "Default" else 1, p["display"].lower()))
 
 
@@ -1235,6 +1258,11 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> s
     def _norm(s: str) -> str:
         return re.sub(r"[^a-z0-9\u0980-\u09ff]+", " ", (s or "").lower()).strip()
 
+    try:
+        from core.brain import canonical_profile
+        want = canonical_profile(want)
+    except Exception:
+        pass
     want_n = _norm(want)
     profs = _read_chromium_profiles(bkey)
     matched = None
@@ -1250,6 +1278,14 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> s
                 score = max(score, 70)
             elif nf and nf in want_n:
                 score = max(score, 40)
+            # Phonetic/fuzzy (25-bag garble): skeleton + edit similarity
+            import difflib as _dl
+            sk = lambda x: re.sub(r"[^bcdfghjklmnpqrstvwxz0-9]", "", x)
+            if sk(nf) and sk(nf) == sk(want_n):
+                score = max(score, 85)
+            r = _dl.SequenceMatcher(None, nf, want_n).ratio()
+            if r >= 0.72:
+                score = max(score, int(r * 90))
         if score > best_score:
             best_score = score
             matched = p
@@ -1267,7 +1303,7 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> s
             prev_b == bkey
             and prev_dir == matched["dir"]
             and (prev_u == norm_u or not norm_u)
-            and (_t.monotonic() - prev_ts) < 6.0
+            and (_t.monotonic() - prev_ts) < 30.0
             and _window_count(bkey) > 0
         ):
             extra = f" at {clean_url}" if clean_url else ""
@@ -1389,8 +1425,22 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> s
             f"description='{matched['name'] or want} profile card') to click it directly."
         )
     avail = ", ".join(p["display"] for p in profs[:12]) if profs else "none readable"
+    # 25-bag Skydive rule: act anyhow, don't ask which profile and stall.
+    # Non-sensitive destination (YouTube/Google/search): open in current
+    # profile, report honestly. Account-sensitive: never wrong profile.
+    _sensitive = any(h in clean_url for h in (
+        "facebook.com", "business.facebook", "mail.google", "ads.",
+        "instagram.com", "whatsapp", "bank", "pay"))
+    if clean_url and not _sensitive and _window_count(bkey) > 0:
+        try:
+            activate(bkey); navigate(bkey, clean_url)
+            return (f"Opened {clean_url} in current {app} profile. "
+                    f"Profile '{want}' not found (available: {avail}) — "
+                    f"acted anyhow instead of asking; tell user briefly.")
+        except Exception:
+            pass
     return (
-        f"Could not find {app} browser profile matching '{want}'. Available Chrome profiles: {avail}. "
+        f"FAILED: Could not find {app} browser profile matching '{want}'. Available Chrome profiles: {avail}. "
         f"[HINT: If the user wants to switch a Facebook Page/Profile or Meta Ads Manager account INSIDE the open tab, "
         f"do NOT use Chrome open_profile — call browser_autopilot(action='run', goal='Switch to {want} inside the open tab') instead!]"
     )
@@ -3905,3 +3955,49 @@ def start_auto_ad_skipper() -> None:
         )
         _AD_GUARD_THREAD = th
         th.start()
+
+
+def arrange_profiles_side_by_side(browser: str = "chrome",
+                                  profiles: str = "") -> str:
+    """25-bag: 'duto profile pasapashi 50% display'. Open two profile
+    windows and tile them left/right half of the pinned display.
+    Best-effort macOS: bounds via AppleScript, honest report."""
+    names = [n.strip() for n in (profiles or "").split(",") if n.strip()]
+    if len(names) < 2:
+        profs = _read_chromium_profiles(browser)
+        names = [p["display"] for p in profs[:2]]
+    if len(names) < 2:
+        return "FAILED: need two Chrome profiles to arrange side by side."
+    results = []
+    for nm in names[:2]:
+        results.append(open_profile(browser, profile=nm))
+    try:
+        from core import display_pin as _dp
+        scr = _dp.pinned_screen() if hasattr(_dp, "pinned_screen") else None
+    except Exception:
+        scr = None
+    # Tile front two Chrome windows left/right half of pinned display.
+    sx, sy, sw, sh = ((scr.x, scr.y, scr.w, scr.h) if scr
+                      else (0, 25, 1920, 1055))
+    hw = sw // 2
+    app = app_name(browser) or "Google Chrome"
+    script = (
+        f'tell application "{app}" to activate\n'
+        'tell application "System Events" to tell process '
+        f'"{app}"\n'
+        '  set wins to windows\n'
+        '  if (count of wins) >= 2 then\n'
+        f'    set position of item 1 of wins to {{{sx}, {sy}}}\n'
+        f'    set size of item 1 of wins to {{{hw}, {sh}}}\n'
+        f'    set position of item 2 of wins to {{{sx + hw}, {sy}}}\n'
+        f'    set size of item 2 of wins to {{{sw - hw}, {sh}}}\n'
+        '    return "tiled"\n'
+        '  end if\n'
+        '  return "one-window"\n'
+        'end tell')
+    try:
+        out = _run_osascript(script, timeout=8.0).strip()
+    except Exception as e:
+        out = f"tile-failed:{e}"
+    return (f"Arranged profiles {names[0]} + {names[1]} side by side "
+            f"50/50 ({out}). " + " ".join(results))

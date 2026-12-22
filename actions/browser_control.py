@@ -2263,7 +2263,7 @@ _NO_CONSENT_ACTIONS = {
     "play_youtube", "youtube_play", "play_video", "click_video",
     "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
     "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video", "skip_ad", "auto_skip_ads",
-    "open_profile", "switch_profile", "list_profiles",
+    "open_profile", "switch_profile", "list_profiles", "arrange_profiles",
     # settings / prefs that only touch JARVIS's own config
     "set_pref", "get_prefs", "clear_prefs", "trust_me",
     "trust_site", "untrust_site", "list_trusted_sites",
@@ -2387,7 +2387,7 @@ _APPLESCRIPT_ACTIONS = {
     "get_state", "hover", "coord_click", "click_video",
     "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
     "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video", "skip_ad", "auto_skip_ads",
-    "open_profile", "switch_profile", "list_profiles",
+    "open_profile", "switch_profile", "list_profiles", "arrange_profiles",
     # DOM core (rebuilt eyes/hands): structured snapshot + identity actions
     "dom_snapshot", "dom_click", "dom_type", "dom_select", "dom_wait",
 }
@@ -2478,6 +2478,9 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
             return _macchrome.enable_js_from_apple_events(name)
         if action == "list_profiles":
             return _macchrome.list_profiles(name)
+        if action == "arrange_profiles":
+            return _macchrome.arrange_profiles_side_by_side(
+                name, profiles=params.get("profile") or params.get("text") or "")
         if action in ("open_profile", "switch_profile"):
             return _macchrome.open_profile(
                 name,
@@ -2940,6 +2943,13 @@ def browser_control(
     # Also accepts a YouTube link or a search-results link as the target.
     if action == "list_profiles" and _OS == "Darwin" and _macchrome is not None:
         result = _macchrome.list_profiles(browser or "chrome")
+        _log(player, result)
+        return result
+
+    if action == "arrange_profiles" and _OS == "Darwin" and _macchrome is not None:
+        result = _macchrome.arrange_profiles_side_by_side(
+            browser or "chrome",
+            profiles=params.get("profile") or params.get("text") or "")
         _log(player, result)
         return result
 

@@ -552,6 +552,20 @@ def fast_plan(goal: str, tool_names: set[str] | None = None) -> list[dict] | Non
     g = (goal or "").strip()
     if not g or len(g) > 400:
         return None
+    try:  # 25-bag garble: Child AI/Jal.A/Advertisers -> trial ai
+        from core.brain import repair_command, wants_two_profile_split
+        g = repair_command(g)
+        if wants_two_profile_split(g):
+            return [{"id": 1, "verb": "arrange two profiles 50/50",
+                     "tool": "browser_control",
+                     "args": {"action": "arrange_profiles",
+                              "browser": "chrome",
+                              "profile": "trial ai,ns nasim"},
+                     "deps": [], "timeout_s": None,
+                     "verify": {"kind": "result_contains",
+                                "text": "side by side"}}]
+    except Exception:
+        pass
     # Negated gated actions ("send koro na", "publish koro na") belong to
     # the planner/orchestrator — a fast plan must never press Enter here.
     if re.search(r"\b(send|pathao|publish|post|delete|payment)\b"

@@ -44,7 +44,8 @@ _FRUSTRATED = (
     "koybar bolbo", "কয়বার বলবো", "abar bolte hobe", "shunte paccho na",
     "শুনতে পাচ্ছো না", "hello hello", "are ", "আরে", "uff", "উফ",
     "khichuri", "খিচুড়ি", "has্যকর", "hassokor", "child", "baccha",
-    "বাচ্চা", "annoying", "stupid", "useless", "kaj kore na",
+    "বাচ্চা", "annoying", "stupid", "useless", "kaj kore na", "my god", "oh god",
+    "omg", "ki obostha eta", "eta ki holo",
     "কাজ করে না", "hoyni", "হয়নি", "ekhono hoyni", "koto khon",
     "কতক্ষণ", "late hocche", "slow", "taratarি", "taratari",
 )
@@ -90,7 +91,9 @@ _ENTITIES = [
     (r"\b(yo\s*yoyo|yoyo|yo\s*yo|yoo\s*yoo)\s*(honey|hani|hony)\s*"
      r"(singh|singer|sing|shing)?\b", "Yo Yo Honey Singh"),
     (r"\b(mr\.?\s*beast|mister\s*beast|mrbeast|mistar\s*bist)\b", "MrBeast"),
-    (r"\b(trial|trail|tryal)\s*(ai|a\.i\.)\b", "trial ai"),
+    (r"\b(trial|trail|tryal|child|chail|jal|jail|try|trai|trayal|"
+     r"advertisers?|advisers?)\s*\.?\s*(ai|a\.i\.|a)\b", "trial ai"),
+    (r"\btrial\s*a\b", "trial ai"),
     (r"\b(yutub|youtub|iu\s*tube)\b", "YouTube"),
     (r"\b(facebok|fesbuk|face\s*book)\b", "Facebook"),
     (r"\b(chat\s*gtp|chatgtp|chet\s*gpt)\b", "ChatGPT"),
@@ -133,7 +136,12 @@ def repair_command(text: str, *, context: str = "") -> str:
         return "tab bondho koro"
     if low in ("no", "na", "না") and ("pause" in ctx or "পজ" in ctx):
         return "na, pause thak"  # answer, not a new command
-    return repair_entities(t)
+    out = repair_entities(t)
+    if "profile" in low or "প্রোফাইল" in t:
+        out = re.sub(r"\b(advertisers?|child|jal|jail)\b(?!\s*ai)",
+                     "trial ai", out, flags=re.I)
+        out = re.sub(r"(trial ai)\s+ai\b", r"\1", out, flags=re.I)
+    return out
 
 
 def no_results_retry_queries(query: str) -> list[str]:
@@ -258,3 +266,35 @@ def diagnostics_line(user_text: str, decision: dict) -> str:
     return (f"BRAIN heard={user_text[:70]!r} goal="
             f"{str(decision.get('goal',''))[:70]!r} emotion={em} "
             f"action={decision.get('action')} reason={decision.get('reason')}")
+
+
+# ── Profile alias / two-profile split (25-bag) ──────────────────────────
+_PROFILE_ALIASES = {
+    "child ai": "trial ai", "child ai profile": "trial ai",
+    "jal a": "trial ai", "jal ai": "trial ai", "jail ai": "trial ai",
+    "advertisers": "trial ai", "advertiser": "trial ai",
+    "try ai": "trial ai", "trail ai": "trial ai", "tryal ai": "trial ai",
+    "trial a": "trial ai", "chail ai": "trial ai", "trial ai": "trial ai",
+    "child": "trial ai", "jal": "trial ai", "advertisers": "trial ai",
+}
+
+
+def canonical_profile(name: str) -> str:
+    """25-bag: 'trial ai' heard as Child AI / Jal.A / Advertisers.
+    Canonicalise known garbles; leave real names untouched."""
+    n = re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).strip()
+    n = re.sub(r"\bprofile\b", "", n).strip()
+    n = re.sub(r"\s+", " ", n)
+    return _PROFILE_ALIASES.get(n, (name or "").strip())
+
+
+def wants_two_profile_split(text: str) -> bool:
+    """'duto profile pasapashi 50% display' incl. garbled/Korean/Urdu
+    transcription carrying profile + 50 (25-bag 2:09-2:46)."""
+    t = (text or "").lower()
+    has_profile = ("profile" in t or "프로필" in t or "پر فیل" in t
+                   or "প্রোফাইল" in t)
+    has_split = ("50" in t or "pasapashi" in t or "পাশাপাশি" in t
+                 or "side by side" in t or "half" in t or "ordhek" in t
+                 or "অর্ধেক" in t)
+    return bool(has_profile and has_split)

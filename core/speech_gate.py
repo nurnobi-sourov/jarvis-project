@@ -162,6 +162,16 @@ def classify(text: str, *, media_playing: bool = False,
                      r"comment below|subscribe now)\b", t):
             return {"addressed": False, "confidence": 0.9,
                     "reason": "video_cta"}
+        # Frustration at Jarvis during media IS addressed (25-bag my god)
+        if re.search(r"\b(my god|oh god|dhur|birokto|hello hello|"
+                     r"shunte paccho)\b", t):
+            return {"addressed": True, "confidence": 0.9,
+                    "reason": "frustrated_during_media"}
+        # Strong narration shapes win even over weak verbs (back/like)
+        if re.search(r"\b(welcome back|my channel|like share|"
+                     r"in this video|ajke amra)\b", t):
+            return {"addressed": False, "confidence": 0.93,
+                    "reason": "video_narration"}
         # Video is playing: narration shapes win unless a real command.
         if has_bg and not has_cmd:
             return {"addressed": False, "confidence": 0.93,
