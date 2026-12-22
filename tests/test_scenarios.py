@@ -46,9 +46,9 @@ class FakeBrowser:
             self.url = "https://www.youtube.com/watch?v=abc123"
             self.playing = True
             return "Verified: video open at " + self.url
-        if a == "type":
+        if a in ("type", "dom_type"):
             self.typed = args["text"]
-            return "Typed into chrome."
+            return "Typed into chrome. (verified value)"
         if a == "press" and args.get("key") == "Enter":
             if self.typed:
                 self.sent.append(self.typed)

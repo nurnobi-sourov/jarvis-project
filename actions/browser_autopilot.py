@@ -433,38 +433,35 @@ def _annotate_screenshot_som(img_bytes: bytes, dom: dict, sw: int, sh: int) -> b
         return img_bytes
 
 
-def _observe_page(browser: str) -> dict:
-    """Collect DOM interactive map + Set-of-Mark annotated screenshot in parallel."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    def _fetch_dom() -> dict[str, Any]:
-        d: dict[str, Any] = {"url": "", "title": "", "elements": [], "boxes": []}
+def _observe_page(browser: str, force_screenshot: bool = False) -> dict:
+    """DOM-FIRST observation (core rebuild): structured element map is the
+    primary sense. Screenshot+vision is only a fallback when the DOM read
+    is poor (<5 elements / error) or explicitly forced after an unclear
+    decision — capturing, annotating and uploading a screenshot every step
+    was a major per-step latency and token cost, and vision coordinates
+    were the guessy path that made Jarvis child-like."""
+    d: dict[str, Any] = {"url": "", "title": "", "elements": [], "boxes": []}
+    try:
+        raw = _mc.execute_js(browser, _DOM_SCAN_JS)
+        if raw:
+            d = json.loads(raw)
+    except Exception as e:
         try:
-            raw = _mc.execute_js(browser, _DOM_SCAN_JS)
-            if raw:
-                d = json.loads(raw)
-        except Exception as e:
-            try:
-                d["url"] = _mc.active_url(browser)
-                d["title"] = _mc.active_title(browser)
-            except Exception:
-                pass
-            d["dom_error"] = str(e)[:120]
-        return d
+            d["url"] = _mc.active_url(browser)
+            d["title"] = _mc.active_title(browser)
+        except Exception:
+            pass
+        d["dom_error"] = str(e)[:120]
+    dom = d
 
-    def _fetch_screen() -> tuple[bytes, str]:
+    img_bytes, mime = b"", "image/jpeg"
+    dom_rich = len(dom.get("elements") or []) >= 5 and not dom.get("dom_error")
+    if force_screenshot or not dom_rich:
         try:
             from actions.screen_processor import _capture_screen
-            return _capture_screen()
+            img_bytes, mime = _capture_screen()
         except Exception as e:
             print(f"[Autopilot] screenshot error: {e}")
-            return b"", "image/jpeg"
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        f_dom = pool.submit(_fetch_dom)
-        f_img = pool.submit(_fetch_screen)
-        dom = f_dom.result()
-        img_bytes, mime = f_img.result()
 
     sw, sh = 1440, 900
     try:
@@ -1069,7 +1066,9 @@ def run_autopilot(
                 steer_snapshot = list(_STEER_INSTRUCTIONS)
                 seen_steer_ver = _STEER_VERSION
 
-            obs = _observe_page(bkey)
+            # DOM-first; screenshot only after an unclear decision (vision
+            # as recovery sense, not the default every-step cost).
+            obs = _observe_page(bkey, force_screenshot=decision_retries > 0)
             cur_url = str((obs.get("dom") or {}).get("url") or "")
             cur_state_sig = _page_state_signature(obs)
             decision = _decide_next_step(

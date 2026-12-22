@@ -227,8 +227,14 @@ def _auto_verify(tool: str, args: dict) -> dict | None:
         eng = str(args.get("engine") or "google").lower()
         return {"kind": "url_contains",
                 "text": "youtube.com" if eng == "youtube" else "google."}
-    if action in ("type", "smart_type"):
+    if action in ("type", "smart_type", "dom_type"):
         return {"kind": "result_contains", "text": "Typed"}
+    if action in ("click", "smart_click", "dom_click"):
+        return {"kind": "result_contains", "text": "Clicked"}
+    if action == "dom_select":
+        return {"kind": "result_contains", "text": "Selected"}
+    if action == "dom_wait":
+        return {"kind": "result_contains", "text": "Found"}
     if action == "click_video":
         return {"kind": "url_contains", "text": "/watch"}
     if action == "press" and str(args.get("key", "")).lower() == "enter":

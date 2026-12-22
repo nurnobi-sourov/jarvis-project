@@ -246,8 +246,11 @@ class TaskWorker:
                     _journal.write("step_error", step_id=sid, tool=tool,
                                    args=args, error=err, repairs=repairs)
                     if repairs < _MAX_REPAIRS:
-                        patched = await self._repair(
-                            step, args, err, attempted_keys=attempted_keys)
+                        patched = self._deterministic_recovery(
+                            step, args, err, attempted_keys) or \
+                            await self._repair(
+                                step, args, err,
+                                attempted_keys=attempted_keys)
                         if patched is not None:
                             args = patched
                             attempted_keys.add(_args_key(tool, args))
@@ -271,10 +274,12 @@ class TaskWorker:
                                verify=verify, result=str(result)[:400],
                                why=why, repairs=repairs)
                 if repairs < _MAX_REPAIRS:
-                    patched = await self._repair(
-                        step, args, why,
-                        last_result=str(result)[:400],
-                        attempted_keys=attempted_keys)
+                    patched = self._deterministic_recovery(
+                        step, args, why, attempted_keys) or \
+                        await self._repair(
+                            step, args, why,
+                            last_result=str(result)[:400],
+                            attempted_keys=attempted_keys)
                     if patched is not None:
                         args = patched
                         attempted_keys.add(_args_key(tool, args))
@@ -293,6 +298,66 @@ class TaskWorker:
             raise
         finally:
             self._maybe_finalise_task(task_id)
+
+    def _deterministic_recovery(self, step: dict, args: dict,
+                                error: str,
+                                attempted_keys: set[str] | None = None
+                                ) -> dict | None:
+        """Code-bound recovery BEFORE asking any model (core rebuild).
+
+        The brain loop must not depend on model mood for obvious moves:
+        a failed guessy click/type retries through the deterministic DOM
+        core (identity + verification); a failed navigation retries once
+        after settle; a failed video click retries by title identity.
+        Returns replacement args or None. Identical attempted args are
+        never repeated."""
+        tool = step.get("tool", "")
+        if tool != "browser_control":
+            return None
+        action = str(args.get("action", "")).lower()
+        verb = str(step.get("verb", "")).lower()
+        candidate: dict | None = None
+        if action in ("type", "smart_type"):
+            candidate = {
+                "action": "dom_type",
+                "text": args.get("text", ""),
+                "selector": args.get("selector") or args.get("description") or "",
+                "browser": args.get("browser", "chrome"),
+                "clear_first": args.get("clear_first", True),
+                "submit": bool(args.get("submit") or "send" in verb),
+            }
+        elif action in ("click", "smart_click"):
+            q = args.get("text") or args.get("description") or ""
+            if q:
+                candidate = {"action": "dom_click", "text": q,
+                             "browser": args.get("browser", "chrome")}
+        elif action == "click_video":
+            q = args.get("text") or args.get("query") or ""
+            if q:
+                candidate = {"action": "dom_click", "text": q,
+                             "browser": args.get("browser", "chrome")}
+        elif action in ("go_to", "navigate", "search"):
+            candidate = dict(args)
+            candidate["_retry"] = int(args.get("_retry", 0)) + 1
+            if candidate["_retry"] > 1:
+                candidate = None
+        elif action == "press" and str(args.get("key", "")).lower() == "enter":
+            # Send failed: re-type is dangerous (duplicate), so verify the
+            # message landed instead of pressing blindly again.
+            candidate = {"action": "dom_wait",
+                         "text": str(step.get("verb", ""))[:60],
+                         "browser": args.get("browser", "chrome"),
+                         "timeout_s": 5.0}
+        if candidate is None:
+            return None
+        if attempted_keys is not None and \
+                _args_key(tool, candidate) in attempted_keys:
+            return None
+        _journal.write("step_deterministic_recovery", step_id=step["id"],
+                       tool=tool, old=args, new=candidate,
+                       reason=str(error)[:200])
+        self._notify(f"SYS: ↻ recovering {step.get('verb')} via DOM core")
+        return candidate
 
     async def _repair(self, step: dict, last_args: dict, error: str,
                       last_result: str | None = None,

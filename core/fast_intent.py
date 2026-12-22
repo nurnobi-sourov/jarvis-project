@@ -258,7 +258,8 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
         else:
             plan.flush_incognito()
         hint = _SITE_TYPE_HINT.get(plan.site or (site if dest else "") or "", "")
-        args = {"action": "type", "text": text, "browser": "chrome"}
+        # DOM core: type by element identity, verified value read-back.
+        args = {"action": "dom_type", "text": text, "browser": "chrome"}
         if hint:
             args["selector"] = hint
         plan.add(f"type: {text[:40]}", "browser_control", args,

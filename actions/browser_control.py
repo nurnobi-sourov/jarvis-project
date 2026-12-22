@@ -2388,6 +2388,8 @@ _APPLESCRIPT_ACTIONS = {
     "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
     "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video", "skip_ad", "auto_skip_ads",
     "open_profile", "switch_profile", "list_profiles",
+    # DOM core (rebuilt eyes/hands): structured snapshot + identity actions
+    "dom_snapshot", "dom_click", "dom_type", "dom_select", "dom_wait",
 }
 
 
@@ -2569,6 +2571,21 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
                     "risks overwriting the wrong box like Campaign Name!). "
                     "Call browser_autopilot(action='run', goal='<exact field and value to set>') instead."
                 )
+            # DOM core first: type by element identity (label/placeholder),
+            # verified by reading the value back. A CSS-looking selector
+            # still goes to the legacy path; a label-like hint or no hint
+            # goes to the deterministic core. Legacy stays as fallback.
+            _css_like = any(c in sel for c in "#.[]>:*=") and " " not in sel
+            if not _css_like and not _is_complex_app:
+                try:
+                    _dom_res = _macchrome.dom_type(
+                        name, text, query=sel,
+                        clear=bool(params.get("clear_first", True)),
+                        submit=bool(params.get("submit", False)))
+                    if _dom_res.startswith("Typed"):
+                        return _dom_res
+                except Exception:
+                    pass
             try:
                 res = _macchrome.type_text(
                     name,
@@ -2617,6 +2634,33 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
                     f"[{t.get('mode','')}] {str(t.get('title',''))[:60]} "
                     f"{str(t.get('url',''))[:90]}")
             return "\n".join(lines)
+        if action == "dom_snapshot":
+            return _macchrome.dom_snapshot(name)
+        if action == "dom_click":
+            q = (params.get("text") or params.get("description")
+                 or params.get("query") or "").strip()
+            if not q:
+                return "Provide 'text' (element label) for dom_click."
+            return _macchrome.dom_click(name, q,
+                                        role_hint=params.get("role", ""))
+        if action == "dom_type":
+            text = params.get("text", "")
+            if not text:
+                return "No text to type."
+            return _macchrome.dom_type(
+                name, text,
+                query=(params.get("selector") or params.get("description")
+                       or ""),
+                clear=bool(params.get("clear_first", True)),
+                submit=bool(params.get("submit", False)))
+        if action == "dom_select":
+            return _macchrome.dom_select(
+                name, params.get("selector") or params.get("description") or "",
+                params.get("value") or params.get("text") or "")
+        if action == "dom_wait":
+            return _macchrome.dom_wait_text(
+                name, params.get("text") or params.get("query") or "",
+                timeout_s=float(params.get("timeout_s", 10.0)))
         if action == "hover" or action == "coord_click":
             # Human-like pointer action: locate element via CSS or text, read
             # its page-space rect with JS, convert to screen coords via the
@@ -2720,6 +2764,15 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
                             )
                     return res
             if text:
+                # DOM core first: click by element identity, verified by
+                # state change. Legacy text/visual paths remain fallback.
+                try:
+                    _dom_res = _macchrome.dom_click(name, text)
+                    if _dom_res.startswith("Clicked"):
+                        _LAST_CLICK_OK = (time.monotonic(), text.lower())
+                        return _dom_res
+                except Exception:
+                    pass
                 res = _macchrome.click_text(name, text)
                 if res.startswith(("Clicked", "Already open")):
                     _LAST_CLICK_OK = (time.monotonic(), text.lower())
@@ -3473,7 +3526,7 @@ TOOL = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "play_youtube | go_to | search | click | click_video | skip_ad | seek_video | coord_click | hover | type | scroll | auto_scroll | stop_scroll | fill_form | smart_click | smart_type | get_text | get_url | get_state | verify_page | inspect_form | task_state | dismiss_dialogs | probe_selector | press | new_tab | close_tab | close_all_tabs | reopen_tab | next_tab | prev_tab | list_tabs | switch_tab | open_profile | list_profiles | screenshot | back | forward | reload | keystroke | shortcut | focus_address | find | find_close | enable_js | set_pref | get_prefs | clear_prefs | trust_site | untrust_site | list_trusted_sites | attach | attach_help | start_debug | switch | list_browsers | close | close_all | trust_me"
+                "description": "play_youtube | go_to | search | click | click_video | skip_ad | seek_video | coord_click | hover | type | scroll | auto_scroll | stop_scroll | fill_form | smart_click | smart_type | get_text | get_url | get_state | dom_snapshot | dom_click | dom_type | dom_select | dom_wait | verify_page | inspect_form | task_state | dismiss_dialogs | probe_selector | press | new_tab | close_tab | close_all_tabs | reopen_tab | next_tab | prev_tab | list_tabs | switch_tab | open_profile | list_profiles | screenshot | back | forward | reload | keystroke | shortcut | focus_address | find | find_close | enable_js | set_pref | get_prefs | clear_prefs | trust_site | untrust_site | list_trusted_sites | attach | attach_help | start_debug | switch | list_browsers | close | close_all | trust_me. PREFER dom_snapshot to SEE the page structure, dom_click(text=label) and dom_type(text, selector=field label/placeholder, submit=true to send) — deterministic, verified. Never invent CSS selectors."
             },
             "browser": {
                 "type": "STRING",

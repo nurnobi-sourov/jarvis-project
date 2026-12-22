@@ -2188,6 +2188,61 @@ def wait_for(browser: str, selector: str, timeout_s: float = 10.0) -> str:
     return f"Timed out waiting for: {selector}"
 
 
+# ── DOM core bridge (rebuilt eyes/hands, 2026-12-22) ───────────────────────
+# Structured DOM perception + deterministic click/type by element identity,
+# through the same AppleScript JS channel (real Chrome, real profile,
+# incognito included — no CDP relaunch). See actions/dom_core.py.
+
+def _dom_core(browser: str):
+    from actions.dom_core import DomCore
+
+    def _on_rect(rect: dict, label: str = "") -> None:
+        # Visible JARVIS cursor glides to the exact element being acted on.
+        _glide_cursor_to_rect(browser, {
+            "x": rect.get("cx", 0), "y": rect.get("cy", 0),
+            "sx": rect.get("sx", 0), "sy": rect.get("sy", 0),
+            "ih": rect.get("ih", 0), "oh": rect.get("oh", 0),
+        }, duration=0.10)
+
+    return DomCore(lambda js: execute_js(browser, js), on_rect=_on_rect)
+
+
+def dom_snapshot(browser: str) -> str:
+    """Structured element list of the active tab (the agent's eyes)."""
+    from actions.dom_core import format_snapshot
+    return format_snapshot(_dom_core(browser).snapshot())
+
+
+def dom_click(browser: str, query: str, role_hint: str = "") -> str:
+    from actions.dom_core import result_text
+    return result_text(_dom_core(browser).click(query, role_hint=role_hint))
+
+
+def dom_type(browser: str, text: str, query: str = "",
+             clear: bool = True, submit: bool = False) -> str:
+    from actions.dom_core import result_text
+    return result_text(_dom_core(browser).type_text(
+        text, query=query, clear=clear, submit=submit))
+
+
+def dom_select(browser: str, query: str, option: str) -> str:
+    from actions.dom_core import result_text
+    return result_text(_dom_core(browser).select(query, option))
+
+
+def dom_wait_text(browser: str, text: str, timeout_s: float = 10.0) -> str:
+    core = _dom_core(browser)
+    try:
+        snap = core.wait_for(
+            lambda s: text.lower() in (s.get("text_sample", "").lower())
+            or any(text.lower() in (e.get("label", "").lower())
+                   for e in s.get("elements", [])),
+            timeout_s=timeout_s, description=f"text {text!r}")
+        return f"Found on page: {text!r} ({snap.get('url','')[:90]})"
+    except TimeoutError as e:
+        return f"FAILED: {e}"
+
+
 def switch_tab(browser: str,
                 index: int | None = None,
                 title_contains: str | None = None) -> str:
