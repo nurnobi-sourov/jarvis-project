@@ -42,13 +42,13 @@ _MAX_INFLIGHT = 3
 # Each step may be repaired at most this many times before it is left as
 # failed. One repair covers "tool arg was slightly wrong"; two covers a
 # chain of retries; three stops an infinite loop.
-_MAX_REPAIRS = 2
+_MAX_REPAIRS = 3
 
 # Upper bound on strategic replans per task. Replanning is coarser than
 # arg-level repair: on terminal failure, the SMART model is asked to amend
 # the remaining plan. Two attempts is enough to escape a dead end without
 # risking an infinite loop of replans that all fail the same way.
-_MAX_REPLANS = 2
+_MAX_REPLANS = 3
 
 
 Dispatcher = Callable[[str, dict], Awaitable[str]]
@@ -319,7 +319,7 @@ class TaskWorker:
             resp = await loop.run_in_executor(
                 None,
                 lambda: _gem.as_json([prompt], tier=_gem.FAST,
-                                     timeout_ms=15_000, default=None),
+                                     timeout_ms=8_000, default=None),
             )
         except Exception as e:
             print(f"[Worker] repair llm err: {e}")
@@ -507,12 +507,15 @@ _LONG_TOOLS = {"browser_autopilot", "research", "downloader", "dev_agent",
 
 
 def _default_timeout_s(tool: str) -> float:
-    return 900.0 if tool in _LONG_TOOLS else 300.0
+    return 600.0 if tool in _LONG_TOOLS else 120.0
 
 
 _FAILURE_PREFIXES = (
     "error", "failed", "failure", "timeout", "timed out", "not found",
     "could not", "cannot", "can't", "unable to", "no such", "permission denied",
+    "needs_input", "incomplete_checkpoint", "paused after", "blocked",
+    "captcha", "no results found", "search failed", "unknown autopilot",
+    "invalid bbox", "empty url", "not available", "is not running",
 )
 
 

@@ -895,7 +895,7 @@ def _decide_next_step(
         "temperature": 0.1,
         "response_mime_type": "application/json",
     }
-    return _gem.as_json(parts, tier=_gem.VISION_AGENT, config=cfg, timeout_ms=12_000, default=None)
+    return _gem.as_json(parts, tier=_gem.VISION_AGENT, config=cfg, timeout_ms=9_000, default=None)
 
 
 # ── Main Execution Loop (runs synchronously or in background daemon thread) ──
@@ -1055,6 +1055,8 @@ def run_autopilot(
 
         step_num = 0
         steer_boosts = 0
+        decision_retries = 0
+        loop_recoveries = 0
         while step_num < steps_limit:
             step_num += 1
             if stop_ev.is_set() or not _is_token_current(task_token):
@@ -1082,11 +1084,24 @@ def run_autopilot(
                 break
 
             if not isinstance(decision, dict) or (not decision.get("action") and not decision.get("actions")):
+                # Brain rule: an unclear/empty decision is a reason to look
+                # again, not to hand the task back. Retry twice with an
+                # explicit recovery note before pausing.
+                decision_retries += 1
+                if decision_retries <= 2 and step_num < steps_limit:
+                    history.append(
+                        "RECOVERY: Previous decision was empty/unclear. Re-read "
+                        "the screenshot and element list, pick the single most "
+                        "useful next action toward the goal, or return "
+                        "need_input only if a value only the user knows is "
+                        "missing. Do not return empty again.")
+                    continue
                 final_msg = (
                     f"Paused after {len(history)} action(s) because the next UI step was unclear. "
                     f"Completed so far: {'; '.join(history[-3:]) or 'none'}."
                 )
                 break
+            decision_retries = 0
 
             if isinstance(decision.get("checklist"), list) and decision["checklist"]:
                 checklist = [
@@ -1097,7 +1112,7 @@ def run_autopilot(
 
             batch = decision.get("actions")
             if isinstance(batch, list) and batch:
-                step_actions = [a for a in batch[:2] if isinstance(a, dict) and a.get("action")]
+                step_actions = [a for a in batch[:3] if isinstance(a, dict) and a.get("action")]
                 act = str(step_actions[0].get("action", "")).lower().strip() if step_actions else ""
                 status = str(step_actions[0].get("status") or decision.get("thought") or act).strip() if step_actions else ""
             else:
@@ -1193,17 +1208,36 @@ def run_autopilot(
             repeat_limit = 3 if act == "wait" else 2
 
             if repeat_count >= repeat_limit:
-                # Third identical no-progress action — stop looping cleanly!
-                # NEVER press Escape on Meta Ads Manager (that closes the campaign editor!).
-                if act in ("click_elem", "click_xy") and "adsmanager.facebook.com" not in cur_url.lower():
-                    try:
-                        _mc.press_key(bkey, "escape")
-                    except Exception:
-                        pass
+                # Brain rule: repeating without progress means THIS approach
+                # is wrong, not that the task is impossible. Force a
+                # different route (scroll to reveal, different element,
+                # keyboard path, re-read page) up to twice before pausing.
+                # NEVER press Escape on Meta Ads Manager (closes the editor!).
+                loop_recoveries += 1
+                if loop_recoveries <= 2 and step_num < steps_limit:
+                    if act in ("click_elem", "click_xy") and "adsmanager.facebook.com" not in cur_url.lower():
+                        try:
+                            _mc.press_key(bkey, "escape")
+                        except Exception:
+                            pass
+                    history.append(
+                        f"RECOVERY: '{act}' ({status}) repeated with no page "
+                        "change. That approach is dead — do NOT repeat it. "
+                        "Choose a genuinely different route now: scroll to "
+                        "reveal the target, click a different element, use "
+                        "keyboard (Tab/Enter), open the right menu/dropdown "
+                        "first, or check whether the goal is already "
+                        "satisfied and return done with checklist updated. "
+                        "need_input only for a value only the user knows.")
+                    repeat_count = 0
+                    last_sig = ""
+                    last_state_sig = ""
+                    continue
                 final_msg = (
                     f"NEEDS_INPUT: Paused after {len(history)} step(s) because '{act}' ({status}) "
-                    "repeated without changing the page (it may already be done, selected, or "
-                    "waiting on your input). Please check the screen or tell me the next detail."
+                    "repeated without changing the page even after recovery attempts "
+                    "(it may already be done, selected, or waiting on your input). "
+                    "Please check the screen or tell me the next detail."
                 )
                 break
 
@@ -1233,7 +1267,7 @@ def run_autopilot(
             history.append(entry)
 
             # Snappy SPA transition settle wait (fast yet reliable)
-            wait_s = 0.80 if act in ("click_elem", "click_xy", "go_to") else 0.45
+            wait_s = 0.55 if act in ("click_elem", "click_xy", "go_to") else 0.30
             wake_ev.clear()
             deadline = time.monotonic() + wait_s
             while time.monotonic() < deadline:

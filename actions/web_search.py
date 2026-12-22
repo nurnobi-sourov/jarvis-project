@@ -342,11 +342,119 @@ def _stock_quote(query: str) -> str | None:
     return None
 
 
+# ── Weather / currency fast paths ────────────────────────────────────────────
+# Same lesson as the stock quote: a direct API answer in ~1s beats a
+# grounded-search round trip (up to 15s) plus stale snippets. No API key.
+
+_WMO = {0: "clear sky", 1: "mostly clear", 2: "partly cloudy", 3: "overcast",
+        45: "fog", 48: "fog", 51: "light drizzle", 53: "drizzle",
+        55: "heavy drizzle", 61: "light rain", 63: "rain", 65: "heavy rain",
+        80: "rain showers", 81: "rain showers", 82: "violent rain showers",
+        95: "thunderstorm", 96: "thunderstorm with hail", 99: "thunderstorm with hail"}
+
+
+def _weather_city(query: str) -> str | None:
+    """City for a weather query, else None. Defaults to Dhaka — the user
+    asks 'ajke weather kemon' far more often than he names a city."""
+    q = (query or "").lower()
+    if not any(w in q for w in ("weather", "আবহাওয়া", "temperature",
+                                "তাপমাত্রা", "বৃষ্টি", "brishti", "rain")):
+        return None
+    import re
+    m = re.search(r"(?:weather|temperature|আবহাওয়া|তাপমাত্রা)\s+(?:in|at|of|e|te)?\s*"
+                  r"([A-Za-z\u0980-\u09FF]{3,20})", query or "", re.IGNORECASE)
+    if m and m.group(1).lower() not in ("kemon", "ki", "today", "ajke",
+                                        "কেমন", "কী", "আজকে"):
+        return m.group(1)
+    return "Dhaka"
+
+
+def _format_weather(city: str, current: dict) -> str | None:
+    temp = (current or {}).get("temperature_2m")
+    if temp is None:
+        return None
+    cond = _WMO.get(int(current.get("weather_code") or -1), "")
+    return (f"Weather in {city}: {float(temp):.1f}°C"
+            f"{', ' + cond if cond else ''} right now. "
+            f"Source: Open-Meteo live forecast.")
+
+
+def _weather(query: str) -> str | None:
+    city = _weather_city(query)
+    if not city:
+        return None
+    try:
+        import requests
+        g = requests.get("https://geocoding-api.open-meteo.com/v1/search",
+                         params={"name": city, "count": 1}, timeout=3)
+        results = (g.json() or {}).get("results") or []
+        if not results:
+            return None
+        lat, lon = results[0]["latitude"], results[0]["longitude"]
+        name = results[0].get("name") or city
+        r = requests.get("https://api.open-meteo.com/v1/forecast",
+                         params={"latitude": lat, "longitude": lon,
+                                 "current": "temperature_2m,weather_code",
+                                 "timezone": "auto"}, timeout=3)
+        return _format_weather(name, (r.json() or {}).get("current") or {})
+    except Exception as e:
+        print(f"[WebSearch] weather fast path failed ({e}) — falling back")
+        return None
+
+
+_CURRENCIES = {"dollar": "USD", "usd": "USD", "ডলার": "USD", "euro": "EUR",
+               "eur": "EUR", "pound": "GBP", "gbp": "GBP", "taka": "BDT",
+               "টাকা": "BDT", "bdt": "BDT", "rupee": "INR", "inr": "INR",
+               "riyal": "SAR", "dirham": "AED"}
+
+
+def _currency_pair(query: str) -> tuple[str, str] | None:
+    q = (query or "").lower()
+    if not any(w in q for w in ("rate", "রেট", "exchange", "koto taka",
+                                "কত টাকা", "convert")):
+        return None
+    found = []
+    for word, code in _CURRENCIES.items():
+        if word in q and code not in found:
+            found.append(code)
+    if not found:
+        return None
+    base = found[0]
+    target = found[1] if len(found) > 1 else ("BDT" if base != "BDT" else "USD")
+    return (base, target) if base != target else None
+
+
+def _format_currency(base: str, target: str, rates: dict) -> str | None:
+    rate = (rates or {}).get(target)
+    if not rate:
+        return None
+    return (f"1 {base} = {float(rate):,.2f} {target} today. "
+            f"Source: ExchangeRate-API daily rate.")
+
+
+def _currency(query: str) -> str | None:
+    pair = _currency_pair(query)
+    if not pair:
+        return None
+    base, target = pair
+    try:
+        import requests
+        r = requests.get(f"https://open.er-api.com/v6/latest/{base}",
+                         timeout=4)
+        return _format_currency(base, target, (r.json() or {}).get("rates") or {})
+    except Exception as e:
+        print(f"[WebSearch] currency fast path failed ({e}) — falling back")
+        return None
+
+
 def _search(query: str) -> str:
     """Default search — stock quote fast path, Gemini grounded, DDG fallback."""
     quote = _stock_quote(query)
     if quote:
         return quote
+    fast = _weather(query) or _currency(query)
+    if fast:
+        return fast
     try:
         return _gemini_search(query)[:3000]
     except Exception as e:

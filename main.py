@@ -291,9 +291,11 @@ def _describe_limits(has_vision: bool, has_mic: bool) -> str:
     ]
     if has_vision:
         out.append(
-            "- Your sight is not continuous. You see nothing until you call a "
-            "vision tool, and then only that single frame at that moment — you "
-            "cannot watch, monitor or notice something changing on screen.")
+            "- Screen vision: when the vision stream is running you receive "
+            "live frames and CAN see the current screen; when it is not, "
+            "call screen_process / vision_stream instead of guessing or "
+            "claiming you cannot see. Never say you cannot see a visible "
+            "video/button without first trying screen_click / click.")
     else:
         out.append("- You have no sight at all in this build.")
     if has_mic:
@@ -1534,6 +1536,17 @@ class JarvisLive:
             result = await self._execute_tool_inner(fc)
             try:
                 payload = result.response or {}
+                try:
+                    from core.worker import _looks_failed as _lf
+                    _res_txt = ""
+                    if isinstance(payload, dict):
+                        _res_txt = str(payload.get("result")
+                                       or payload.get("error") or "")
+                    entry = getattr(self, "_last_tool_sig_entry", None)
+                    if entry is not None and _lf(_res_txt):
+                        entry[3] = False  # failed: a retry must be allowed
+                except Exception:
+                    pass
                 if isinstance(payload, dict) and not payload.get("silent"):
                     summary = tool_fallback.clean_summary(
                         fc.name, payload.get("result"))
@@ -1570,7 +1583,7 @@ class JarvisLive:
         gen = self._fallback_watchdog_gen
 
         async def _watch():
-            await asyncio.sleep(7.0)
+            await asyncio.sleep(4.0)
             if gen != self._fallback_watchdog_gen:
                 return
             self._report_pending_tool_results()
@@ -1624,7 +1637,8 @@ class JarvisLive:
                     self._recent_tool_sigs = _hist
                 # Prune old entries (>20s)
                 _hist[:] = [h for h in _hist if (_now_tc - h[1]) < 20.0]
-                if any(h[0] == _call_sig and h[2] == _u_ts for h in _hist):
+                if any(h[0] == _call_sig and h[2] == _u_ts
+                       and (len(h) < 4 or h[3]) for h in _hist):
                     print(f"[JARVIS] 🛡️ Blocked duplicate loop call: {name} {args}")
                     return types.FunctionResponse(
                         id=fc.id,
@@ -1636,7 +1650,8 @@ class JarvisLive:
                             )
                         },
                     )
-                _hist.append((_call_sig, _now_tc, _u_ts))
+                _hist.append([_call_sig, _now_tc, _u_ts, True])
+                self._last_tool_sig_entry = _hist[-1]
             except Exception:
                 pass
 

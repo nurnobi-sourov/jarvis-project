@@ -33,7 +33,7 @@ def test_failed_tool_result_is_not_done():
 
 
 def test_default_timeouts_bounded():
-    assert _default_timeout_s("browser_autopilot") == 900
+    assert _default_timeout_s("browser_autopilot") == 600
     assert 60 <= _default_timeout_s("todo") <= 600
 
 
@@ -122,6 +122,77 @@ def test_cursor_panel_survives_chrome_frontmost():
     assert "_cursor_lease" in main_src
     assert "_arm_fallback_watchdog" in main_src
 
+
+
+def test_fast_intent_brain():
+    """Obvious daily commands plan instantly, no LLM round-trip."""
+    from core.fast_intent import fast_plan
+    tools = {"browser_control", "web_search", "browser_autopilot"}
+    plan = fast_plan("Nvidia share price koto", tools)
+    assert plan[0]["tool"] == "web_search"
+    plan = fast_plan("incognito kholo", tools)
+    assert plan[0]["args"]["incognito"] is True
+    plan = fast_plan("YouTube e MrBeast search koro", tools)
+    assert plan[0]["args"]["engine"] == "youtube"
+    assert "MrBeast" in plan[0]["args"]["query"]
+    assert len(plan) == 1  # search-only must NOT play
+    plan = fast_plan("YouTube e Khalid Farhan video chalao", tools)
+    assert len(plan) == 2 and plan[1]["args"]["action"] == "click_video"
+    plan = fast_plan("facebook kholo", tools)
+    assert "facebook.com" in plan[0]["args"]["url"]
+    plan = fast_plan("ajke weather kemon", tools)
+    assert plan[0]["tool"] == "web_search"
+    # Ambiguous / multi-step goals still go to the LLM planner.
+    assert fast_plan("amar channel er jonno ekta plan banaw tarpor report dao", tools) is None
+    assert fast_plan("something entirely open ended here please think", tools) is None
+    # Missing tool -> no fast plan (never invent a route).
+    assert fast_plan("incognito kholo", {"web_search"}) is None
+
+
+def test_weather_currency_fast_paths():
+    from actions.web_search import (_weather_city, _format_weather,
+                                    _currency_pair, _format_currency)
+    assert _weather_city("ajke weather kemon") == "Dhaka"
+    assert _weather_city("weather in London") == "London"
+    assert _weather_city("best pizza") is None
+    out = _format_weather("Dhaka", {"temperature_2m": 23.2, "weather_code": 2})
+    assert "23.2" in out and "partly cloudy" in out
+    assert _currency_pair("dollar rate koto taka") == ("USD", "BDT")
+    assert _currency_pair("hello there") is None
+    assert "124.99" in _format_currency("USD", "BDT", {"BDT": 124.99})
+
+
+def test_worker_failure_detection_brain():
+    """Autopilot pauses/incomplete must count as failure -> repair/replan."""
+    for bad in ["NEEDS_INPUT: which account?", "INCOMPLETE_CHECKPOINT: Paused after 36 steps",
+                "Paused after 3 action(s) because unclear", "Search failed: boom",
+                "No results found for: x", "CAPTCHA wall"]:
+        ok, _ = _verify(None, bad, "t", {})
+        assert not ok, bad
+
+
+def test_rust_helper_python_fallback(tmp_path=None):
+    """Rust helper absent -> Python scan returns same shape of results."""
+    import tempfile, os
+    from core.rust_helper import scan_files
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "sub"))
+        open(os.path.join(d, "sub", "note.txt"), "w").write("hello Jarvis brain\n")
+        open(os.path.join(d, "other.txt"), "w").write("nothing here\n")
+        hits = scan_files(d, "jarvis brain")
+        assert len(hits) == 1 and "note.txt" in hits[0] and "\t1\t" in hits[0]
+        assert scan_files(d, "") == []
+
+
+def test_autopilot_recovery_not_pause():
+    """Loop/empty decision must trigger recovery, not instant NEEDS_INPUT."""
+    src = (Path(__file__).resolve().parent.parent
+           / "actions" / "browser_autopilot.py").read_text()
+    assert "RECOVERY:" in src and "loop_recoveries" in src
+    assert "decision_retries" in src
+    prompt = (Path(__file__).resolve().parent.parent
+              / "core" / "prompt.txt").read_text()
+    assert "AGENT BRAIN" in prompt and "BANGLISH" in prompt
 
 if __name__ == "__main__":
     for name, fn in sorted(dict(globals()).items()):

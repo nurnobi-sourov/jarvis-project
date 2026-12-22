@@ -1,0 +1,13 @@
+[package]
+name = "jarvis_fast"
+version = "0.1.0"
+edition = "2021"
+
+# Std-only on purpose: builds offline, no crates to download, one small
+# static-ish binary. This helper exists for the local hot paths where
+# Rust genuinely beats Python (scanning large file trees / logs); it is
+# NOT a rewrite of Jarvis. See rust/README.md.
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

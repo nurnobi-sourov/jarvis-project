@@ -91,7 +91,7 @@ _STOP = {"the", "a", "an", "to", "of", "in", "on", "for", "and", "or",
          "my", "me", "please", "jarvis", "koro", "kore", "dao", "ta", "te"}
 
 
-def _select_declarations(declarations, goal: str, limit: int = 34):
+def _select_declarations(declarations, goal: str, limit: int = 28):
     """Keep the catalogue the planner must read small and relevant.
 
     Sending every tool (~70, with descriptions) on every plan/replan is
@@ -233,6 +233,20 @@ def plan_goal(goal: str,
         if n:
             tool_names.add(n)
 
+    # Fast-path brain: obvious daily commands (share price, incognito,
+    # YouTube search/play, open a known site) get a ready plan locally in
+    # microseconds instead of paying a Gemini planner round-trip. Anything
+    # ambiguous falls through to the LLM planner unchanged.
+    try:
+        from core.fast_intent import fast_plan
+        ready = fast_plan(goal, tool_names)
+        if ready:
+            if log:
+                log(f"[Planner] fast-path plan ({len(ready)} step) for: {goal[:80]}")
+            return _validate({"plan": ready}, tool_names)
+    except Exception:
+        pass
+
     system = _SYSTEM_PROMPT.format(max_steps=_MAX_STEPS)
     catalogue = _describe_catalogue(_select_declarations(declarations, goal))
     browser_ctx = _live_browser_context()
@@ -246,10 +260,25 @@ def plan_goal(goal: str,
     if log:
         log(f"[Planner] planning goal: {goal[:80]}")
 
-    # Short, cheap. Timeout bounded so the voice loop never stalls.
+    # Model routing: short/simple goals plan on the FAST tier (lite models
+    # measured ~0.6s vs ~1.1s+ and the plan is 1-3 obvious steps); long or
+    # multi-step goals keep SMART. Replanning (recovery) always SMART —
+    # that is where reasoning quality actually decides success. Live voice
+    # stays on the Live Flash model either way: its job is hearing/speaking
+    # and tool choice, and a bigger Live model would add latency to every
+    # syllable without fixing tool/network waits.
+    _hard = len(goal) > 110 or any(
+        w in goal.lower() for w in
+        ("then", "তারপর", "tarpor", "research", "report", "compare",
+         "campaign", "তৈরি", "banaw", "build", "fix", "debug"))
     raw = _gem.as_json(
-        [system, user], tier=_gem.SMART, timeout_ms=20_000, default=None,
+        [system, user], tier=_gem.SMART if _hard else _gem.FAST,
+        timeout_ms=12_000, default=None,
     )
+    if raw is None and not _hard:
+        # FAST produced nothing usable — one SMART attempt before failing.
+        raw = _gem.as_json(
+            [system, user], tier=_gem.SMART, timeout_ms=12_000, default=None)
     if raw is None:
         raise PlanError("planner returned nothing")
     return _validate(raw, tool_names)
@@ -376,7 +405,7 @@ def replan_from(task_id: int,
         log(f"[Replanner] task {task_id}: re-plan after '{failed_step.get('verb','?')}'")
 
     raw = _gem.as_json(
-        [system, user], tier=_gem.SMART, timeout_ms=20_000, default=None,
+        [system, user], tier=_gem.SMART, timeout_ms=12_000, default=None,
     )
     if raw is None:
         raise PlanError("replanner returned nothing")
