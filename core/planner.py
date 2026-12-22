@@ -322,6 +322,34 @@ def plan_goal(goal: str,
         if n:
             tool_names.add(n)
 
+    # Intent & context first (2026-12-23): real goal/why/conditions
+    # before literal words. Clarify ONLY gated-missing-target/amount or
+    # unresolved irreversible referent; vague-but-safe gets assumptions
+    # and work starts. The INTENT log line is the visible thinking.
+    try:
+        from core.intent_notify import understand_intent
+        _intent = understand_intent(goal)
+        if log:
+            log(f"[Intent] domain={_intent['domain']} "
+                f"real_goal={_intent['real_goal'][:70]} "
+                f"why={_intent['why'][:50]} "
+                f"conditions={_intent['conditions']} "
+                f"assumptions={len(_intent['assumptions'])} "
+                f"clarify={bool(_intent['clarify'])}")
+        if _intent["clarify"]:
+            q = _intent["clarify"]["question"]
+            opts = _intent["clarify"].get("options") or []
+            if opts:
+                q += " Options: " + " / ".join(opts)
+            return _validate({"plan": [{
+                "id": 1, "verb": "ask one clarifying question",
+                "tool": "speak", "args": {"text": q}, "deps": [],
+                "verify": None, "approval": _intent["gate"] or "",
+                "recovery": "answer resolves target/amount, then plan",
+            }]}, tool_names)
+    except Exception:
+        pass
+
     # Fast-path brain: obvious daily commands (share price, incognito,
     # YouTube search/play, open a known site) get a ready plan locally in
     # microseconds instead of paying a Gemini planner round-trip. Anything

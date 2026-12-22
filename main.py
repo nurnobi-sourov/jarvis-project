@@ -1134,6 +1134,38 @@ class JarvisLive:
         done/failed/blocked lines now go through plugin_say too."""
         self.ui.write_log(msg)
         low = (msg or "").lower()
+        # Task Completion Notification policy (2026-12-23): proactive
+        # start (long only) / verified success / partial / failure /
+        # permission, terminal exactly once, no spammy narration.
+        try:
+            import re as _re
+            from core.intent_notify import NotificationLedger
+            ledger = getattr(self, "_notify_ledger", None)
+            if ledger is None:
+                ledger = self._notify_ledger = NotificationLedger()
+            m = _re.search(r"task #(\d+)", low)
+            if m:
+                tid = m.group(1)
+                event = ("success" if " done" in low else
+                         "failure" if "failed" in low else
+                         "blocked" if "blocked" in low else
+                         "permission_needed" if "approval" in low
+                         or "permission" in low else
+                         "started" if "started" in low else "")
+                if event:
+                    decision = ledger.decide(
+                        tid, event, detail=msg,
+                        verified=(event == "success"),
+                        expected_seconds=120 if event == "started" else 0)
+                    if decision["notify"]:
+                        self.plugin_say(
+                            "Background agent update for the user, say it "
+                            "briefly in their language, outcome first, "
+                            "include result/cause/next step and any "
+                            f"assumptions: {msg}")
+                    return
+        except Exception:
+            pass
         if ("task #" in low and ("done" in low or "failed" in low
                                  or "blocked" in low)):
             self.plugin_say(
