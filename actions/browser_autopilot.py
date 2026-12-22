@@ -1057,6 +1057,7 @@ def run_autopilot(
         steer_boosts = 0
         decision_retries = 0
         loop_recoveries = 0
+        need_input_recoveries = 0
         while step_num < steps_limit:
             step_num += 1
             if stop_ev.is_set() or not _is_token_current(task_token):
@@ -1189,6 +1190,33 @@ def run_autopilot(
 
             if act == "need_input":
                 q = str(decision.get("question") or "Please confirm how to proceed.").strip()
+                # Maturity gate (20-bag): "cannot find the box/tab/button"
+                # is NOT a user question — it is a perception failure the
+                # agent must recover from itself (re-read DOM, scroll,
+                # switch tab, keyboard). Only values only the user knows
+                # (password, payment, a name/budget with no default) may
+                # pause immediately.
+                _q_low = q.lower()
+                _user_only = any(w in _q_low for w in (
+                    "password", "otp", "payment", "card", "budget",
+                    "campaign name", "which account", "confirm publish",
+                    "should i publish", "delete"))
+                _recoverable = any(w in _q_low for w in (
+                    "find", "locate", "which tab", "box", "button",
+                    "visible", "loading", "not showing", "cannot see",
+                    "can't see", "where is", "khuje", "dekhte"))
+                if _recoverable and not _user_only \
+                        and need_input_recoveries < 2 \
+                        and step_num < steps_limit:
+                    need_input_recoveries += 1
+                    history.append(
+                        "RECOVERY: need_input rejected — finding the "
+                        "element/tab/box is your job, not the user's. "
+                        "Re-read the element list and screenshot, scroll "
+                        "to reveal, try keyboard Tab, or check other tabs "
+                        "in the goal context. Act now; need_input only "
+                        "for a value only the user knows.")
+                    continue
                 comp = str(decision.get("completed") or "").strip()
                 prefix = f"Done so far: {comp}. " if comp else ""
                 final_msg = f"NEEDS_INPUT: {prefix}{q}"

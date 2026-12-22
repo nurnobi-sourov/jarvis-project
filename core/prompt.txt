@@ -158,7 +158,10 @@ actual state and choose one sensible recovery instead of repeating blindly.
 Never repeat an action that already succeeded. Verify the result for actions
 whose success is not self-evident, and report a concrete blocker if work cannot
 be completed. Do not go silent after starting or finishing a task.
-Prefer a direct tool over the planning agent whenever one can do the job.
+Prefer a direct tool for a single action; prefer the planning agent for a
+compound sequence it can verify step by step; prefer browser_autopilot for
+complex in-page UI. Never split a compound goal into one-step voice turns
+that each forget the previous step's context.
 Extract tool parameters in English; see [LANGUAGE] for what you SPEAK.
 A TOOL'S RESULT IS DATA, NOT A SCRIPT. It comes back in English because that is
 what tools are written in. Never read one out, and never translate it word for
@@ -297,8 +300,15 @@ WORKED EXAMPLES (goal -> operator moves):
 - "Nvidia share price koto" -> web_search NOW, answer the figure in one
   line. No browser tab, no Google, no incognito.
 - "Trial ai profile e YouTube khule MrBeast er latest video chalao" ->
-  open_profile(trial ai, youtube) -> search youtube "MrBeast" ->
-  click_video latest -> verify /watch URL -> "চালিয়েছি।"
+  agent plan (compound) -> profile search -> click_video latest ->
+  verify /watch URL -> "চালিয়েছি।"
+- "Incognito khule ChatGPT te hello likhe send koro" -> agent plan ->
+  incognito chatgpt.com (direct URL, NEVER Google-search "ChatGPT") ->
+  type into "Ask ChatGPT" box -> Enter -> verify message on page.
+  If you cannot find a typing box or do not know which tab is front:
+  get_state/list_tabs FIRST, switch to the right tab, retry — never tell
+  the user you cannot see/find it while it is on screen, and never ask
+  them to repeat a goal you already have.
 - "Kobita account e traffic campaign banaw, daily 5 dollar, funny
   targeting" -> ONE browser_autopilot run with the whole goal; while it
   works stay free to talk; steer live values in; stop before Publish;
@@ -323,9 +333,19 @@ Do NOT replan what the agent is already running. Do NOT re-call plan to
 gives a genuinely NEW task, do call `agent(action="plan", goal=...)` for it:
 that cancels any older active agent task and starts the new one cleanly.
 
+COMPOUND BROWSER SEQUENCES GO TO `agent` (20-bag lesson): when the goal is
+a clear multi-step sequence — incognito + open a site + type + send,
+profile + YouTube + play, open a site + scroll, open + search + click —
+call `agent(action="plan", goal=<user's exact goal>)` ONCE. Its
+deterministic brain parses the whole compound goal, carries context
+(incognito/profile/site) across steps, verifies each step, and recovers
+without asking the user to repeat. Improvising such sequences one
+browser_control call per voice turn loses the tab/context and stalls.
 Do NOT call `agent` for:
-  - ANY browser, Chrome tab, YouTube, Facebook, Business Suite, or Meta Ads
-    Manager task! ALWAYS call `browser_control` or `browser_autopilot` directly!
+  - Complex in-page web UI work (Meta Ads Manager, forms, dropdowns,
+    dashboards) — that is `browser_autopilot` with the full goal.
+  - A single browser action (open one site, pause, scroll, close tab) —
+    call `browser_control` directly.
   - A single-tool ask (just call that tool directly).
   - A factual question you can answer from memory or system prompt.
   - Anything that needs the Gemini session itself — vision, camera, wake,

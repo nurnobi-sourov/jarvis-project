@@ -258,8 +258,8 @@ class TaskWorker:
                         return
                     self._notify(f"SYS: ✗ {verb} — {err}")
                     return
-                ok, why = _verify(verify or None, result, tool, args,
-                                  pre_url=pre_url)
+                ok, why = await _verify_settled(
+                    verify or None, result, tool, args, pre_url=pre_url)
                 if ok:
                     _tasks.set_step_status(sid, "done", result=str(result)[:4000])
                     self._notify(f"SYS: ✓ {verb}")
@@ -516,6 +516,11 @@ _FAILURE_PREFIXES = (
     "needs_input", "incomplete_checkpoint", "paused after", "blocked",
     "captcha", "no results found", "search failed", "unknown autopilot",
     "invalid bbox", "empty url", "not available", "is not running",
+    # 20-bag maturity: these plainly-failed results were marked done.
+    "unknown action", "empty search", "no text", "no open tabs",
+    "field cannot", "partial:", "agent plan failed", "agent plan error",
+    "browser_autopilot: provide", "specify action", "provide '",
+    "do not claim", "not verified", "verification failed",
 )
 
 
@@ -537,7 +542,9 @@ def _looks_failed(result: Any) -> str:
         return text[:160]
     if "is not available" in head or "(did not" in low[:200]:
         return text[:160]
-    if "element not found" in head:
+    if "element not found" in head or "could not find" in head:
+        return text[:160]
+    if "do not claim" in low[:300] or "did not click" in low[:300]:
         return text[:160]
     if low.startswith(_FAILURE_PREFIXES):
         return text[:160]
@@ -614,6 +621,32 @@ def _verify(spec: dict | None, result: Any, tool: str, args: dict,
     # Unknown verifier → don't block on it.
     return True, ""
 
+
+
+async def _verify_settled(spec, result, tool, args, pre_url=None,
+                          wait_s: float = 6.0):
+    """Verify, giving async browser navigation time to land first.
+
+    A go_to/type+Enter step returns before the SPA URL/page text updates;
+    verifying instantly false-fails and triggers a repair that re-types or
+    re-clicks (duplicate harm). Poll url/page verifiers briefly; result
+    verifiers are instant. A tool that plainly failed never waits.
+    """
+    ok, why = _verify(spec, result, tool, args, pre_url=pre_url)
+    if ok or not spec:
+        return ok, why
+    if _looks_failed(result):
+        return ok, why
+    if str(spec.get("kind", "")).lower() not in (
+            "url_contains", "url_changed", "page_contains"):
+        return ok, why
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        await asyncio.sleep(0.4)
+        ok, why = _verify(spec, result, tool, args, pre_url=pre_url)
+        if ok:
+            return ok, ""
+    return ok, why
 
 def _browser_url() -> str | None:
     """Current active URL via the macOS AppleScript bridge, None if unavailable."""

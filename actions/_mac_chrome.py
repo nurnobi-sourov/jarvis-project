@@ -798,7 +798,8 @@ def _youtube_watch_id(url: str) -> str:
     return match.group(1) if match else ""
 
 
-def click_video(browser: str = "chrome", index: int = 1, sort: str | None = None) -> str:
+def click_video(browser: str = "chrome", index: int = 1, sort: str | None = None,
+                text: str | None = None) -> str:
     """Click/open the Nth (1-based, default 1 = first) visible non-Shorts video
     card on the currently open YouTube page (channel Videos, search results, or
     home), optionally switching to Videos -> Popular/Latest/Oldest first.
@@ -980,7 +981,23 @@ def click_video(browser: str = "chrome", index: int = 1, sort: str | None = None
         "  const title = (titleEl.innerText || titleEl.getAttribute('title') || a.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 100);"
         "  uniq.push({href: a.href || ('https://www.youtube.com' + h), title: title, el: a, box: container});"
         "}"
-        f"const target = uniq[{idx - 1}];"
+        # Named video: match title/channel text; never silently click the
+        # first result when the user named a different one (20-bag).
+        f"const wantText = {json.dumps((text or '').strip().lower())};"
+        "let target = null;"
+        "if (wantText) {"
+        "  const words = wantText.split(/\\s+/).filter(w => w.length > 2);"
+        "  let bestScore = 0;"
+        "  for (const u of uniq) {"
+        "    const hay = ((u.title || '') + ' ' + ((u.box && u.box.innerText) || '')).toLowerCase();"
+        "    let sc = hay.includes(wantText) ? 10 : 0;"
+        "    for (const w of words) if (hay.includes(w)) sc += 1;"
+        "    if (sc > bestScore) { bestScore = sc; target = u; }"
+        "  }"
+        "  if (!target || bestScore === 0) return 'NONE|' + uniq.length;"
+        "} else {"
+        f"  target = uniq[{idx - 1}];"
+        "}"
         "if (!target) return 'NONE|' + uniq.length;"
         "window.__jarvisTarget = target.el;"
         "const rect = window.__jarvisMark(target.box || target.el, 'JARVIS PLAY');"
@@ -1322,7 +1339,8 @@ def list_tabs(browser: str) -> list[dict]:
         f'      set theTitle to my encBar(title of t)\n'
         f'      set theURL to URL of t\n'
         f'      set isActive to ((id of t) is actId)\n'
-        f'      set end of outLines to ((winIdx as text) & "|" & (tabIdx as text) & "|" & theTitle & "|" & theURL & "|" & (isActive as text))\n'
+        f'      set winMode to mode of w\n'
+        f'      set end of outLines to ((winIdx as text) & "|" & (tabIdx as text) & "|" & theTitle & "|" & theURL & "|" & (isActive as text) & "|" & winMode)\n'
         f'    end repeat\n'
         f'  end repeat\n'
         f'end tell\n'
@@ -1351,6 +1369,7 @@ def list_tabs(browser: str) -> list[dict]:
             "title":  parts[2].replace("%7C", "|"),
             "url":    parts[3],
             "active": parts[4].strip().lower() == "true",
+            "mode": parts[5].strip() if len(parts) > 5 else "",
         })
     return tabs
 
@@ -1737,7 +1756,7 @@ window.__jarvisFind = function(hint) {
   )).filter(function(e){ return e.offsetParent !== null; });
   function score(el) {
     var s = 0, attrs = [];
-    ['name','id','placeholder','aria-label','autocomplete','type'].forEach(function(a){
+    ['name','id','placeholder','data-placeholder','aria-label','autocomplete','type'].forEach(function(a){
       var v = el.getAttribute && el.getAttribute(a);
       if (v) attrs.push(String(v).toLowerCase());
     });
@@ -1813,6 +1832,23 @@ def type_text(browser: str, selector: str | None, text: str,
       }} else {{
         el = document.activeElement;
         if (el === document.body) el = null;
+      }}
+      if (!el) {{
+        // 20-bag: ChatGPT box sat visible for ~60s unfound. Try the
+        // well-known chat/message composers before giving up.
+        var sels = ['#prompt-textarea',
+          'textarea[placeholder*="Ask" i]', 'textarea[placeholder*="Message" i]',
+          '[contenteditable="true"][data-placeholder*="Ask" i]',
+          '[contenteditable="true"][data-placeholder*="Message" i]',
+          'div[role="textbox"][contenteditable="true"]',
+          'textarea:not([disabled])'];
+        for (var i = 0; i < sels.length; i++) {{
+          var cands = document.querySelectorAll(sels[i]);
+          for (var j = 0; j < cands.length; j++) {{
+            if (cands[j].offsetParent !== null) {{ el = cands[j]; break; }}
+          }}
+          if (el) break;
+        }}
       }}
       if (!el) return 'NOT_FOUND';
       window.__jarvisTarget = el;

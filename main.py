@@ -564,9 +564,13 @@ TOOL_DECLARATIONS = [
             "its id + step count; 'status' with id=<n> returns the current step list; "
             "'list' returns the last few tasks; 'cancel' with id=<n> stops a running task; "
             "'result' with id=<n> returns the final merged output once done. "
-            "DO NOT call agent for things that are one tool call. DO NOT call agent to "
-            "answer a factual question you already know. The agent is for executing work, "
-            "not for thinking."
+            "ALSO use agent for compound browser sequences with a clear order "
+            "(incognito + open site + type + send; profile + YouTube + play; "
+            "open site + scroll): its deterministic brain carries context and "
+            "verifies each step. DO NOT call agent for one tool call, for a "
+            "factual question you already know, or for complex in-page web UI "
+            "(Ads Manager/forms/dropdowns — that is browser_autopilot). "
+            "The agent is for executing work, not for thinking."
         ),
         "parameters": {
             "type": "OBJECT",

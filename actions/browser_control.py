@@ -2487,6 +2487,7 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
                 name,
                 index=int(params.get("index") or 1),
                 sort=params.get("sort"),
+                text=params.get("text") or params.get("query"),
             )
         if action == "skip_ad":
             return _macchrome.skip_ad(name, wait_seconds=float(params.get("wait_seconds", 6.0)))
@@ -2607,8 +2608,15 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
             except Exception:
                 tabs = []
             running = _macchrome.is_running(name)
-            return (f"browser={name}; running={running}; url={url}; "
-                    f"title={title[:100]}; tabs={len(tabs)}")
+            lines = [f"browser={name}; running={running}; url={url}; "
+                     f"title={title[:100]}; tabs={len(tabs)}"]
+            for t in tabs[:14]:
+                mark = "*" if t.get("active") else " "
+                lines.append(
+                    f" {mark} win{t.get('window')} tab{t.get('tab')} "
+                    f"[{t.get('mode','')}] {str(t.get('title',''))[:60]} "
+                    f"{str(t.get('url',''))[:90]}")
+            return "\n".join(lines)
         if action == "hover" or action == "coord_click":
             # Human-like pointer action: locate element via CSS or text, read
             # its page-space rect with JS, convert to screen coords via the
@@ -2869,6 +2877,7 @@ def browser_control(
                 browser or "chrome",
                 index=int(params.get("index") or 1),
                 sort=params.get("sort"),
+                text=params.get("text") or params.get("query"),
             )
         _log(player, result)
         return result

@@ -48,7 +48,16 @@ Rules:
      already on adsmanager.facebook.com, NEVER go_to admanager.google.com!).
      Never call open_app for websites — use browser_control go_to instead.
   6. Keep it short. Do not plan verifications of verifications. If a step's
-     outcome is self-evident (e.g. closing a tab), omit verify.
+     outcome is self-evident (e.g. closing a tab), omit verify. Browser
+     navigation/type/play steps MUST carry a verify (url_contains the
+     domain, page_contains the typed text, url_contains "/watch").
+  6b. COMPOUND GOALS ARE ONE JOB: "incognito khule ChatGPT te hello likhe
+     send koro" = go_to chatgpt.com with incognito=true, then type, then
+     press Enter — every clause, in order, deps chained. Never drop the
+     tail of a goal. A known site (ChatGPT, Facebook, Gmail, YouTube...)
+     opens by DIRECT URL — never Google-search the site name. Typing into
+     a chat box: type with a placeholder selector hint (e.g. "Ask
+     ChatGPT"), then press Enter only if the user said send/pathao.
   7. If the goal is a single request that fits one tool call, return a
      one-step plan — that is still a valid plan.
   8. NEVER give up on the first reading. If no single tool obviously fits,
@@ -155,15 +164,37 @@ def _describe_catalogue(declarations: Iterable[dict | Any]) -> str:
 
 
 def _live_browser_context() -> str:
-    """Snapshot the user's currently open Chrome tab so the planner never
-    blindly overwrites an open web app like Facebook Ads Manager."""
+    """Snapshot open Chrome windows/tabs (incl. incognito) so the planner
+    acts on real state instead of guessing which tab is front (20-bag:
+    Jarvis claimed YouTube was on screen while ChatGPT was)."""
     try:
         from actions import _mac_chrome as _mc
         if _mc.available() and _mc.is_running("chrome"):
             url = _mc.active_url("chrome") or ""
             title = _mc.active_title("chrome") or ""
+            lines = []
             if url:
-                return f"LIVE BROWSER STATE: Chrome is ALREADY open on {url} (title: {title[:90]}). Stay on this site unless the goal explicitly asks for a different URL.\n\n"
+                lines.append(
+                    f"LIVE BROWSER STATE: front tab is {url} "
+                    f"(title: {title[:90]}). Stay on this site unless the "
+                    "goal explicitly asks for a different URL.")
+            try:
+                tabs = _mc.list_tabs("chrome")[:14]
+            except Exception:
+                tabs = []
+            for t in tabs:
+                mark = "*" if t.get("active") else " "
+                mode = t.get("mode") or ""
+                lines.append(
+                    f" {mark} win{t.get('window')} tab{t.get('tab')} "
+                    f"[{mode}] {str(t.get('title',''))[:60]} "
+                    f"{str(t.get('url',''))[:90]}")
+            if lines:
+                lines.append(
+                    "Reuse/switch to an existing matching tab instead of "
+                    "opening duplicates; incognito windows are separate "
+                    "from normal windows.")
+                return "\n".join(lines) + "\n\n"
     except Exception:
         pass
     return ""
@@ -171,6 +202,38 @@ def _live_browser_context() -> str:
 
 class PlanError(RuntimeError):
     pass
+
+
+def _auto_verify(tool: str, args: dict) -> dict | None:
+    """Attach a real verifier when the planner omitted one.
+
+    Maturity = no step is 'done' on faith. Navigation must land on the
+    domain, typing must report Typed, a video must reach /watch, a search
+    must return something. Unknown shapes stay unverified (worker still
+    failure-checks the result string)."""
+    if tool == "web_search":
+        return {"kind": "result_not_empty"}
+    if tool != "browser_control":
+        return None
+    action = str(args.get("action") or "").lower()
+    if action in ("go_to", "navigate", "new_tab"):
+        url = str(args.get("url") or "")
+        m = __import__("re").search(r"https?://(?:www\.)?([^/]+)", url)
+        if args.get("incognito") and not url:
+            return {"kind": "result_contains", "text": "incognito"}
+        if m:
+            return {"kind": "url_contains", "text": m.group(1)}
+    if action == "search":
+        eng = str(args.get("engine") or "google").lower()
+        return {"kind": "url_contains",
+                "text": "youtube.com" if eng == "youtube" else "google."}
+    if action in ("type", "smart_type"):
+        return {"kind": "result_contains", "text": "Typed"}
+    if action == "click_video":
+        return {"kind": "url_contains", "text": "/watch"}
+    if action == "press" and str(args.get("key", "")).lower() == "enter":
+        return None  # page_contains needs the typed text; planner sets it
+    return None
 
 
 def _validate(plan: dict, tool_names: set[str]) -> list[dict]:
@@ -207,13 +270,15 @@ def _validate(plan: dict, tool_names: set[str]) -> list[dict]:
             timeout_s = None
         if timeout_s is not None:
             timeout_s = max(10, min(900, timeout_s))
+        args = dict(step.get("args") or {})
+        verify = step.get("verify") or _auto_verify(tool, args)
         cleaned.append({
             "id":     sid,
             "verb":   str(step.get("verb", f"step {sid}"))[:80],
             "tool":   tool,
-            "args":   dict(step.get("args") or {}),
+            "args":   args,
             "deps":   [int(d) for d in deps],
-            "verify": step.get("verify"),
+            "verify": verify,
             "timeout_s": timeout_s,
         })
     return cleaned
@@ -390,6 +455,7 @@ def replan_from(task_id: int,
             )
     user = (
         f"TOOL CATALOGUE:\n{catalogue}\n\n"
+        f"{_live_browser_context()}"
         f"ORIGINAL GOAL: {goal}\n\n"
         f"STEPS ALREADY DONE:\n{done_desc}\n\n"
         f"{failed_desc}"
