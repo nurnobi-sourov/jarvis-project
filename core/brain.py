@@ -255,6 +255,32 @@ def reflex_decision(user_text: str, *, media_playing: bool = False,
     if route(repaired) == "agent":
         return {"action": "execute_plan", "reason": "agent_route",
                 "emotion": emotion, "goal": repaired}
+    # LIVE WIRING FIX (2026-12-23): intent/autonomous lived only in the
+    # planner, but voice conversation bypasses the planner — Gemini
+    # Live answered directly and new code never ran (user verdict: no
+    # visible improvement). Work-goals now route code->planner from
+    # the voice path itself. Pure questions/conversation stay model.
+    try:
+        from core.intent_notify import understand_intent
+        _intent = understand_intent(repaired)
+        _work_domains = {"channel_growth", "ads_campaign",
+                         "business_agency", "content_creation",
+                         "research_report", "file_ops",
+                         "comms_draft", "personal_productivity"}
+        _is_question = bool(re.search(
+            r"\b(ki|কি|keno|কেন|kivabe|কিভাবে|koto|কত|kokhon|কখন)\b.*\?",
+            low)) and not re.search(
+            r"\b(koro|banaw|dao|setup|organize|likho|grow|dar koraw)\b", low)
+        if _intent["clarify"]:
+            return {"action": "execute_plan", "reason": "intent_clarify",
+                    "emotion": emotion, "goal": repaired,
+                    "intent": _intent}
+        if _intent["domain"] in _work_domains and not _is_question:
+            return {"action": "execute_plan", "reason": "intent_route",
+                    "emotion": emotion, "goal": repaired,
+                    "intent": _intent}
+    except Exception:
+        pass
     return {"action": "none", "reason": "conversation",
             "emotion": emotion, "goal": repaired}
 

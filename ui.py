@@ -83,7 +83,11 @@ def _read_full_config() -> dict:
 
 # Single source of truth for the release name — the window title, the header
 # badge and the readme must never disagree again.
-APP_VERSION  = "MARK LV"
+try:
+    from core.version import JARVIS_VERSION as _JV
+except Exception:
+    _JV = "unknown"
+APP_VERSION  = f"MARK LV · v{_JV}"
 APP_PROTOCOL = APP_VERSION.split()[-1]
 
 _DEFAULT_W, _DEFAULT_H = 1220, 780

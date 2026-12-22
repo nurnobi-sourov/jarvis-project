@@ -771,6 +771,12 @@ class JarvisLive:
         self._reflex_gen       = 0
         self._last_brain_goal  = ""
         self._question_breaker = None
+        # Answer-relevance guard (2026-12-23): anchor = exact latest ask;
+        # B-answers are detected and corrected, corrections remembered.
+        self._answer_anchor = None
+        self._prev_user_topic = ""
+        self._correction_memory = None
+        self._relevance_corrected_for = ""
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
         self._proactive        = ProactiveEngine()
         self._last_user_speech = time.monotonic()  # updated on every user utterance
@@ -824,6 +830,17 @@ class JarvisLive:
         self.ui.get_actions = self._action_registry.get_tool_declarations
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
+        # Version/capability startup line (2026-12-23 standing order):
+        # user verifies pull took effect from this exact panel line.
+        try:
+            from core.version import (JARVIS_VERSION, BUILD_NAME,
+                                      CAPABILITIES)
+            self.ui.write_log(
+                f"SYS: JARVIS v{JARVIS_VERSION} ({BUILD_NAME}) — "
+                f"capabilities: {CAPABILITIES}")
+            print(f"[JARVIS] v{JARVIS_VERSION} {BUILD_NAME}")
+        except Exception as _ver_err:
+            print(f"[JARVIS] version line note: {_ver_err}")
 
         # ── Agent worker (background multi-step tasks) ───────────────────────
         # SQLite-backed task store + worker that drains ready steps. The
@@ -2846,6 +2863,35 @@ class JarvisLive:
                                 # alone cannot show. Pure string work — it adds
                                 # nothing measurable to the response path.
                                 self._visemes.feed_text(txt)
+                                # Early drift brake: if the streaming
+                                # answer is already clearly about the
+                                # stale topic / zero overlap with the
+                                # anchored ask, stop its audio now
+                                # instead of letting the whole B-answer
+                                # play. Strong signals only (no false
+                                # interrupts on normal answers).
+                                try:
+                                    _cum = " ".join(out_buf)
+                                    if len(_cum) >= 80 and \
+                                            getattr(self, "_answer_anchor", None):
+                                        from core import answer_relevance as _ar3
+                                        _v = _ar3.check_answer(
+                                            self._answer_anchor, _cum)
+                                        if "stale_topic_answered_not_latest" in _v["reasons"]:
+                                            if self.audio_in_queue:
+                                                while True:
+                                                    try:
+                                                        self.audio_in_queue.get_nowait()
+                                                    except asyncio.QueueEmpty:
+                                                        break
+                                            self._interrupted = True
+                                            self._interrupted_at = time.monotonic()
+                                            self.set_speaking(False)
+                                            self.ui.write_log(
+                                                "SYS: RELEVANCE early brake — "
+                                                "stale-topic answer stopped.")
+                                except Exception:
+                                    pass
 
                         if sc.input_transcription and sc.input_transcription.text:
                             txt = _clean_transcript(sc.input_transcription.text)
@@ -2967,6 +3013,44 @@ class JarvisLive:
                                             _brain_em.detect_emotion(full_in)
                                     except Exception:
                                         print(f"[JARVIS] ⚠ emotion read: {_em_err}")
+                                # Answer-relevance: anchor to THIS exact
+                                # utterance; previous topic is stale and
+                                # must not be answered instead. A user
+                                # correction bans the last wrong answer.
+                                try:
+                                    from core import answer_relevance as _ar
+                                    if self._correction_memory is None:
+                                        self._correction_memory = \
+                                            _ar.CorrectionMemory()
+                                    if _ar.is_correction(full_in) and \
+                                            getattr(self, "_last_out_logged", ""):
+                                        self._correction_memory.learn(
+                                            self._prev_user_topic or full_in,
+                                            self._last_out_logged)
+                                        self.ui.write_log(
+                                            "SYS: RELEVANCE correction "
+                                            "learned — that wrong answer "
+                                            "will not repeat.")
+                                    self._answer_anchor = _ar.anchor(
+                                        full_in,
+                                        stale_topic=self._prev_user_topic)
+                                    self._prev_user_topic = full_in
+                                    self.ui.write_log(
+                                        "SYS: RELEVANCE anchor "
+                                        f"qtype={self._answer_anchor['qtype']} "
+                                        f"topic={sorted(self._answer_anchor['topic'])[:8]}")
+                                    # Intent in the VOICE path (not only
+                                    # planner): visible thinking per turn.
+                                    from core.intent_notify import \
+                                        understand_intent as _ui_intent
+                                    _iv = _ui_intent(full_in)
+                                    self.ui.write_log(
+                                        f"SYS: [Intent] domain={_iv['domain']} "
+                                        f"real_goal={_iv['real_goal'][:60]} "
+                                        f"conditions={_iv['conditions']} "
+                                        f"clarify={bool(_iv['clarify'])}")
+                                except Exception as _ar_err:
+                                    print(f"[JARVIS] relevance anchor: {_ar_err}")
                                 # 24-bag brain reflex: code executes clear
                                 # commands if the model only talks.
                                 self._brain_reflex_schedule(full_in)
@@ -2982,6 +3066,37 @@ class JarvisLive:
                             if full_out:
                                 self._last_out_logged = full_out
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
+                                # Answer-relevance pre-delivery check.
+                                # Live audio may already have streamed, so
+                                # a detected B-answer is corrected
+                                # immediately and learned — never left
+                                # standing as if it answered A.
+                                try:
+                                    from core import answer_relevance as _ar2
+                                    if self._correction_memory is None:
+                                        self._correction_memory = \
+                                            _ar2.CorrectionMemory()
+                                    if self._answer_anchor:
+                                        _verdict = \
+                                            self._correction_memory.guard(
+                                                self._answer_anchor, full_out)
+                                        if not _verdict["deliver"] and \
+                                                self._relevance_corrected_for != full_out:
+                                            self._relevance_corrected_for = full_out
+                                            self._correction_memory.learn(
+                                                self._answer_anchor["literal"],
+                                                full_out)
+                                            self.ui.write_log(
+                                                "SYS: RELEVANCE drift "
+                                                f"{_verdict['reasons']} — "
+                                                "correcting to the actual ask.")
+                                            self.plugin_say(
+                                                _verdict["correction_instruction"]
+                                                + " One short correction in "
+                                                "his language, then the real "
+                                                "answer to that ask.")
+                                except Exception as _ar2_err:
+                                    print(f"[JARVIS] relevance check: {_ar2_err}")
                                 # 24-bag question loop: same clarifying
                                 # question twice => act, don't ask again.
                                 try:
