@@ -368,7 +368,16 @@ class TaskWorker:
         appropriate. Never calls another tool itself — just rewrites args.
         Identical args that were already attempted are rejected so the loop
         cannot spin on the same failing call."""
+        try:
+            from core.autonomous import hypothesize
+            _hyp = hypothesize(error or "")
+            _journal.write("step_hypothesis", step_id=step["id"],
+                           cause=_hyp["cause"], strategy=_hyp["strategy"])
+        except Exception:
+            _hyp = {"cause": "unknown", "strategy": "alternative_tool"}
         prompt = (
+            f"Cause hypothesis: {_hyp['cause']}; strategy: "
+            f"{_hyp['strategy']}. Never repeat an identical attempt.\n"
             "You are the repair brain of a voice-assistant agent. A tool call "
             "failed. Decide if a SINGLE retry with adjusted arguments might "
             "work. Respond with JSON: either {\"retry\": true, \"args\": {...}} "

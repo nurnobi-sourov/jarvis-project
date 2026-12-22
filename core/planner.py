@@ -369,6 +369,22 @@ def plan_goal(goal: str,
     except Exception:
         pass
 
+    # Autonomous thinking: novel/complex goals with no known playbook
+    # decompose in code (observe/research/produce/review/verify) instead
+    # of depending on one LLM plan; LLM remains for the rest, with this
+    # as fallback so planner failure never kills the job.
+    try:
+        from core.autonomous import assess_goal, decompose_unknown
+        if assess_goal(goal)["strategy"] == "autonomous_decompose":
+            steps = decompose_unknown(goal, tool_names)
+            if steps:
+                if log:
+                    log(f"[Planner] autonomous decompose ({len(steps)} "
+                        f"steps): {goal[:80]}")
+                return _validate({"plan": steps}, tool_names)
+    except Exception:
+        pass
+
     system = _SYSTEM_PROMPT.format(max_steps=_MAX_STEPS)
     catalogue = _describe_catalogue(_select_declarations(declarations, goal))
     browser_ctx = _live_browser_context()
@@ -402,6 +418,15 @@ def plan_goal(goal: str,
         raw = _gem.as_json(
             [system, user], tier=_gem.SMART, timeout_ms=12_000, default=None)
     if raw is None:
+        try:
+            from core.autonomous import decompose_unknown
+            steps = decompose_unknown(goal, tool_names)
+            if steps:
+                if log:
+                    log("[Planner] LLM empty -> autonomous fallback")
+                return _validate({"plan": steps}, tool_names)
+        except Exception:
+            pass
         raise PlanError("planner returned nothing")
     return _validate(raw, tool_names)
 
