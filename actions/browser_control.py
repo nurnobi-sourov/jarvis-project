@@ -3377,7 +3377,7 @@ def browser_control(
                 _nm = _ALIASES.get((browser or _detect_default_browser()).lower().strip(),
                                    (browser or _detect_default_browser()).lower().strip())
                 if _macchrome.app_name(_nm) and _macchrome.is_running(_nm):
-                    if action == "new_tab":
+                    if action == "new_tab" or params.get("new_tab"):
                         result = _macchrome.new_tab(_nm, _normalize_url(nav_url) if nav_url else "")
                     elif nav_url:
                         result = _macchrome.navigate(_nm, _normalize_url(nav_url))
@@ -3720,6 +3720,10 @@ TOOL = {
             "playback_action": {
                 "type": "STRING",
                 "description": "For seek_video / video_control: pause | resume | toggle | mute | unmute | fullscreen | status."
+            },
+            "new_tab": {
+                "type": "BOOLEAN",
+                "description": "True when user explicitly asked new tab: create a real new tab, never reuse current tab."
             },
             "profile": {
                 "type": "STRING",
