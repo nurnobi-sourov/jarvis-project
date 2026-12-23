@@ -782,6 +782,11 @@ class JarvisLive:
         # claim is only allowed when a VERIFIED result backs it — the live
         # path had no such evidence at all before this.
         self._turn_evidence: list[dict] = []
+        # Addressed-speech restraint: the reply layer must obey the same
+        # verdict the tool layer already does.
+        self._utterance_addressed = True
+        self._suppress_reply = False
+        self._drop_reply_audio = False
         # Honest repair cycle: admit -> diagnose -> repair -> re-verify.
         self._repair_cycle = None
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
@@ -1739,6 +1744,24 @@ class JarvisLive:
                     entry = getattr(self, "_last_tool_sig_entry", None)
                     if entry is not None and _lf(_res_txt):
                         entry[3] = False  # failed: a retry must be allowed
+                    # Recovery on failure (2026-12-23 Minimax round): a
+                    # failed tool result must not be reported as success,
+                    # and the assistant is told to diagnose the real state
+                    # and retry a different way instead of repeating the
+                    # same call or shrugging.
+                    if _lf(_res_txt):
+                        try:
+                            from core import repair as _rep_f
+                            self.ui.write_log(
+                                "SYS: RECOVERY — tool failed; "
+                                "diagnose and change approach.")
+                            self.plugin_say(
+                                _rep_f.instruction(
+                                    kind="tool_failure",
+                                    evidence=_res_txt[:200]),
+                                internal=True)
+                        except Exception as _rec_err:
+                            print(f"[JARVIS] recovery note: {_rec_err}")
                 except Exception:
                     pass
                 if isinstance(payload, dict) and not payload.get("silent"):
@@ -2894,6 +2917,11 @@ class JarvisLive:
                                   "playing new reply audio")
                         if self._interrupted:
                             pass  # discard: interrupted
+                        elif getattr(self, "_drop_reply_audio", False):
+                            # Addressed-speech restraint: the utterance was
+                            # not addressed to Jarvis, so the reply AUDIO is
+                            # dropped as it arrives, not just its text.
+                            pass
                         else:
                             self._assistant_audio_since_tool = True
                             if self._turn_done_event and self._turn_done_event.is_set():
@@ -2940,6 +2968,21 @@ class JarvisLive:
                             # sailed straight back in, which logged the answer
                             # twice AND made the avatar mouth it twice.
                             if txt and not _is_repeat_chunk(txt, out_buf):
+                                # Addressed-speech restraint (2026-12-23
+                                # Minimax round): if the utterance that
+                                # triggered this turn was not addressed to
+                                # Jarvis, the reply is not spoken either.
+                                # The tool layer already refused the ACTION;
+                                # without this the VOICE still answered the
+                                # video / the room / another person.
+                                if getattr(self, "_suppress_reply", False):
+                                    self.ui.write_log(
+                                        "SYS: SPEECH gate — reply text "
+                                        "discarded (not addressed to Jarvis).")
+                                    self._suppress_reply = False
+                                    out_buf = []
+                                    self._assistant_text_since_tool = ""
+                                    continue
                                 out_buf.append(txt)
                                 self._assistant_text_since_tool += txt + " "
                                 # Hand the words to the mouth as they arrive, so
@@ -2993,6 +3036,32 @@ class JarvisLive:
                                 # while the turn is still open, so a guard
                                 # that only anchors afterwards cannot stop
                                 # a B-answer from being spoken.
+                                # Addressed-speech restraint at the SPEAK
+                                # layer: the tool layer already refuses
+                                # background speech, but the spoken reply
+                                # has to be refused too, or Jarvis answers
+                                # the video instead of the user.
+                                try:
+                                    from core import speech_gate as _sg_live
+                                    _cls_live = _sg_live.classify(
+                                        " ".join(in_buf).strip(),
+                                        media_playing=_sg_live.media_playing(),
+                                        in_conversation=True)
+                                    if (not _cls_live["addressed"]
+                                            and _cls_live["confidence"] >= 0.8):
+                                        self._utterance_addressed = False
+                                        self._suppress_reply = True
+                                        self._drop_reply_audio = True
+                                        self.ui.write_log(
+                                            "SYS: SPEECH gate — reply "
+                                            "suppressed ("
+                                            f"{_cls_live['reason']}).")
+                                    else:
+                                        self._utterance_addressed = True
+                                        self._suppress_reply = False
+                                        self._drop_reply_audio = False
+                                except Exception as _sg_err:
+                                    print(f"[JARVIS] speech gate note: {_sg_err}")
                                 try:
                                     from core import answer_relevance as _ar_live
                                     from core import garble as _gar
