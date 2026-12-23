@@ -128,6 +128,12 @@ def note_failure(name: str, err: str) -> None:
     low = (err or "").lower()
     secs = 300 if ("429" in low or "rate" in low or "quota" in low) \
         else 120 if ("503" in low or "504" in low) else 60
+    if name == "gemini":
+        # Gemini is the default provider for EVERY tier. Parking it for
+        # five minutes on one transient error silently disables planning
+        # for the whole session, so its cooldown stays short and the chain
+        # falls through to the next provider immediately.
+        secs = min(secs, 20)
     with _lock:
         _cooldown[name] = time.monotonic() + secs
 
@@ -177,6 +183,58 @@ def call_text(prompt: str, goal: str = "", *, recovery: bool = False,
             last_err = str(e)
             note_failure(p["name"], last_err)
     return "", f"none ({last_err[:80]})"
+
+
+def call_json(prompt: str, goal: str = "", *, recovery: bool = False,
+              steps: int = 0, timeout_s: float = 20.0,
+              gemini_call=None) -> tuple[dict | None, str]:
+    """JSON-producing call through the same provider chain.
+
+    2026-12-23 Minimax round: `call_text` existed but nothing called it,
+    so the router was described, never used — every plan still went to
+    whichever Gemini tier the caller hard-coded, and the free providers
+    were dead weight. This is the JSON entry point the planner uses, so
+    the difficulty level actually decides the tier and the fallback
+    chain actually runs.
+
+    Returns (parsed_json_or_None, provider_used).
+    """
+    import json as _json
+    level = difficulty(goal or prompt, recovery=recovery, steps=steps)
+    last_err = ""
+    for p in provider_chain(level):
+        if _cooling(p["name"]):
+            continue
+        try:
+            if p["name"] == "gemini":
+                if gemini_call is None:
+                    from core import gemini as _g
+                    gemini_call = lambda pr, tier: _g.as_json(  # noqa: E731
+                        [pr], tier=tier, default=None,
+                        timeout_ms=int(timeout_s * 1000))
+                out = gemini_call(prompt, p["tier"])
+            elif p["name"] == "claude":
+                continue
+            else:
+                out = _openai_compat(p, prompt, timeout_s)
+            if isinstance(out, dict):
+                return out, p["name"]
+            if isinstance(out, str) and out.strip():
+                try:
+                    _txt = out.strip()
+                    if _txt.startswith("```"):
+                        _txt = _txt.strip("`")
+                        _txt = _txt[4:] if _txt.lower().startswith("json") else _txt
+                    parsed = _json.loads(_txt.strip())
+                except Exception:
+                    parsed = None
+                if isinstance(parsed, dict):
+                    return parsed, p["name"]
+            last_err = "no usable JSON"
+        except Exception as e:  # 429/5xx/network -> cooldown, fall through
+            last_err = str(e)
+            note_failure(p["name"], last_err)
+    return None, f"none ({last_err[:80]})"
 
 
 def status_line(env: dict | None = None) -> str:

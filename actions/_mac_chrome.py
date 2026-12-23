@@ -1115,8 +1115,32 @@ _PROFILE_ROOTS = {
 }
 
 
+_PROFILE_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_PROFILE_CACHE_TTL = 5.0
+
+
 def _read_chromium_profiles(browser: str = "chrome") -> list[dict]:
-    """Read profile directory -> human display names from Chromium's Local State."""
+    """Read profile directory -> human display names from Chromium's Local State.
+
+    Cached for a few seconds (2026-12-23 Minimax round): this reads the
+    Local State file AND every profile's Preferences file, and it used to
+    run on every single open_profile / list_profiles call — several file
+    reads per tool call for an answer that changes only when the user
+    creates a profile. A short TTL removes that cost without ever hiding
+    a profile the user just added.
+    """
+    import time as _t_cache
+    _bkey_cache = (browser or "chrome").lower().strip()
+    _hit = _PROFILE_CACHE.get(_bkey_cache)
+    if _hit and (_t_cache.monotonic() - _hit[0]) < _PROFILE_CACHE_TTL:
+        return [dict(p) for p in _hit[1]]
+    _profs = _read_chromium_profiles_uncached(browser)
+    _PROFILE_CACHE[_bkey_cache] = (_t_cache.monotonic(), _profs)
+    return [dict(p) for p in _profs]
+
+
+def _read_chromium_profiles_uncached(browser: str = "chrome") -> list[dict]:
+    """Uncached profile discovery (see the cached wrapper above)."""
     from pathlib import Path
     bkey = (browser or "chrome").lower().strip()
     rel, _ = _PROFILE_ROOTS.get(bkey, _PROFILE_ROOTS["chrome"])
@@ -1226,15 +1250,72 @@ def front_profile_name(browser: str = "chrome") -> str:
         return ""
 
 
+def _profile_state(front: str, matched: dict) -> dict:
+    """Tri-state identity check of the FRONT window against `matched`.
+
+    2026-12-23 (Minimax round): the old boolean returned True when the
+    front profile name could not be READ. An unreadable identity was
+    therefore treated as a match, so open_profile reported
+    "Verified: opened Chrome profile 'trial ai'" on a guess — and the
+    user got YouTube in the wrong profile with a false confirmation.
+    An unverifiable identity is now 'unknown', never a match.
+    """
+    try:
+        from core.profile_verify import classify_front
+    except Exception:
+        return {"state": "unknown", "observed": front or "",
+                "reason": "profile_verify unavailable"}
+    return classify_front(front or "", matched)
+
+
 def _profile_matches(front: str, matched: dict) -> bool:
+    """True ONLY on a positively read, positively matching identity."""
+    return _profile_state(front, matched).get("state") == "match"
+
+
+def verify_profile(browser: str = "chrome", profile: str = "") -> str:
+    """Report WHICH profile owns the FRONT window, honestly.
+
+    Read-only: never switches anything. Returns the observed profile
+    identity (name / account / dir) and, when `profile` is given, whether
+    the front window really is that profile. "unknown" is reported as
+    unknown — never as a match.
+    """
+    bkey = (browser or "chrome").lower().strip()
+    app = app_name(bkey) or "Google Chrome"
+    profs = _read_chromium_profiles(bkey)
+    front = front_profile_name(bkey)
+    try:
+        from core.profile_verify import (classify_front, find_profile,
+                                         claim_verdict)
+    except Exception:
+        return f"FAILED: profile verification unavailable on this machine."
+    observed = find_profile(front, profs)
+    who = (observed or {}).get("display") or (front or "")
     if not front:
-        return True  # unreadable: cannot disprove; caller still navigates
-    f = re.sub(r"[^a-z0-9]+", " ", front.lower()).strip()
-    for cand in (matched.get("name"), matched.get("gaia"), matched.get("shortcut"), matched.get("email")):
-        c = re.sub(r"[^a-z0-9]+", " ", (cand or "").lower()).strip()
-        if c and (c in f or f in c):
-            return True
-    return False
+        return (f"UNVERIFIED: could not read which {app} profile the front "
+                "window belongs to (menu unreadable). Available profiles: "
+                + (", ".join(p["display"] for p in profs[:8]) or "none readable"))
+    if profile:
+        want = None
+        try:
+            from core.brain import canonical_profile as _cp
+            want = _cp(profile)
+        except Exception:
+            want = profile
+        target = None
+        for p in profs:
+            if p["display"].lower().find(str(want).lower()) >= 0 or                     str(p["dir"]).lower() == str(want).lower():
+                target = p
+                break
+        if target is None:
+            return (f"FAILED: no {app} profile matching '{want}'. Front "
+                    f"window is '{who}'. Available: "
+                    + (", ".join(p["display"] for p in profs[:8]) or "none"))
+        st = classify_front(front, target)
+        return claim_verdict(st["state"], target, front)
+    return (f"{app} front window profile: {who}"
+            + (f" (dir={observed.get('dir')})" if observed else ""))
 
 
 def _open_new_tab_in_front(browser: str, url: str = "") -> str:
@@ -1251,6 +1332,7 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "",
     global _LAST_PROFILE_OPEN
     from pathlib import Path
     import time as _t
+    _PROFILE_CACHE.clear()   # a switch can change what exists / is current
 
     want = (profile or "").strip()
     if not want or want.lower() in ("onno", "other", "another", "অন্য"):
@@ -1318,7 +1400,11 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "",
             _front0 = front_profile_name(bkey)
         except Exception:
             _front0 = ""
-        if _profile_matches(_front0, matched):
+        # Identity must be READ BACK, not assumed. An unreadable front
+        # window is 'unknown' — it is NOT the requested profile, and it
+        # must not be reported as verified.
+        _st0 = _profile_state(_front0, matched)
+        if _st0.get("state") == "match":
             if new_tab:
                 new_tab_fn = globals().get("new_tab")
                 # local name shadow: call module-level via dict lookup
@@ -1343,6 +1429,10 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "",
             return (f"Verified: already in {app} profile "
                     f"'{matched['display']}'"
                     + (f" at {clean_url}." if clean_url else "."))
+        if _st0.get("state") == "mismatch":
+            _wrong_profile = _front0
+        else:
+            _wrong_profile = "unreadable"
     # Duplicate-call debounce: if Gemini emits two identical open_profile / go_to(profile=...)
     # calls within 6s while a window is already open, do NOT open a duplicate 2nd tab!
     if matched:
@@ -1389,9 +1479,20 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "",
                     activate(bkey)
                 except Exception:
                     pass
-                # Identity check: front window must belong to matched profile.
+                # Identity check: front window must READ BACK as the
+                # matched profile. Unreadable is not a match, and a
+                # mismatch is reported as a failure — never as success.
                 _front = front_profile_name(bkey)
-                if not _profile_matches(_front, matched):
+                _st = _profile_state(_front, matched)
+                if _st.get("state") != "match":
+                    if _st.get("state") == "unknown":
+                        return (
+                            f"UNVERIFIED: {app} opened a window but I could "
+                            f"not read which profile is in front, so I cannot "
+                            f"confirm '{matched['display']}'. Did NOT navigate "
+                            f"in an unverified profile. Retry, or click the "
+                            f"'{matched['name'] or want}' profile card first."
+                        )
                     return (
                         f"FAILED: {app} front window is profile '{_front}', not "
                         f"'{matched['display']}'. Did NOT navigate in the wrong "
@@ -1462,6 +1563,19 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "",
                 if wins > 0:
                     break
             if wins > 0:
+                # RE-VERIFY after the click: the menu item name is not
+                # proof that the front window switched to it.
+                _front_after = front_profile_name(bkey)
+                _st_after = _profile_state(_front_after, matched)                     if matched else {"state": "unknown"}
+                if matched and _st_after.get("state") != "match":
+                    return (
+                        f"UNVERIFIED: clicked '{picked}' in the {app} "
+                        f"Profiles menu, but the front window reads "
+                        f"'{_front_after or 'unreadable'}', not "
+                        f"'{matched['display']}'. Nothing was verified and "
+                        f"nothing was opened in an unconfirmed profile. "
+                        f"Tell the user exactly this."
+                    )
                 if clean_url:
                     _t.sleep(0.3)
                     navigate(bkey, clean_url)
@@ -1485,9 +1599,13 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "",
     if clean_url and not _sensitive and _window_count(bkey) > 0:
         try:
             activate(bkey); navigate(bkey, clean_url)
-            return (f"Opened {clean_url} in current {app} profile. "
-                    f"Profile '{want}' not found (available: {avail}) — "
-                    f"acted anyhow instead of asking; tell user briefly.")
+            _front_now = front_profile_name(bkey)
+            _used = _front_now or "unreadable"
+            return (f"Opened {clean_url} in the CURRENT {app} profile "
+                    f"('{_used}') — NOT in '{want}', which was not found "
+                    f"(available: {avail}). Acted anyhow instead of asking; "
+                    f"tell the user briefly and do NOT claim the requested "
+                    f"profile was used.")
         except Exception:
             pass
     return (

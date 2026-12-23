@@ -2263,7 +2263,7 @@ _NO_CONSENT_ACTIONS = {
     "play_youtube", "youtube_play", "play_video", "click_video",
     "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
     "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video", "skip_ad", "auto_skip_ads",
-    "open_profile", "switch_profile", "list_profiles", "arrange_profiles",
+    "open_profile", "switch_profile", "list_profiles", "verify_profile", "arrange_profiles",
     "transfer_tabs",
     "resize_window", "arrange_windows", "window_layout",
     # settings / prefs that only touch JARVIS's own config
@@ -2389,7 +2389,7 @@ _APPLESCRIPT_ACTIONS = {
     "get_state", "hover", "coord_click", "click_video",
     "seek_video", "skip_video", "video_seek", "video_control", "playback_action",
     "pause_video", "resume_video", "pause", "resume", "mute", "unmute", "mute_video", "unmute_video", "skip_ad", "auto_skip_ads",
-    "open_profile", "switch_profile", "list_profiles", "arrange_profiles",
+    "open_profile", "switch_profile", "list_profiles", "verify_profile", "arrange_profiles",
     "transfer_tabs",
     "resize_window", "arrange_windows", "window_layout",
     # DOM core (rebuilt eyes/hands): structured snapshot + identity actions
@@ -2482,6 +2482,10 @@ def _try_applescript(browser: str | None, action: str, params: dict) -> str | No
             return _macchrome.enable_js_from_apple_events(name)
         if action == "list_profiles":
             return _macchrome.list_profiles(name)
+        if action in ("verify_profile", "check_profile", "profile_status"):
+            return _macchrome.verify_profile(
+                name, profile=params.get("profile") or params.get("text")
+                or params.get("value") or "")
         if action == "arrange_profiles":
             return _macchrome.arrange_profiles_side_by_side(
                 name, profiles=params.get("profile") or params.get("text") or "")
@@ -2956,6 +2960,15 @@ def browser_control(
     # Also accepts a YouTube link or a search-results link as the target.
     if action == "list_profiles" and _OS == "Darwin" and _macchrome is not None:
         result = _macchrome.list_profiles(browser or "chrome")
+        _log(player, result)
+        return result
+
+    if action in ("verify_profile", "check_profile", "profile_status") \
+            and _OS == "Darwin" and _macchrome is not None:
+        result = _macchrome.verify_profile(
+            browser or "chrome",
+            profile=params.get("profile") or params.get("text")
+            or params.get("value") or "")
         _log(player, result)
         return result
 

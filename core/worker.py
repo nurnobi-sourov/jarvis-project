@@ -210,6 +210,33 @@ class TaskWorker:
         args = _resolve_placeholders(task_id, args)
         repairs = 0
         attempted_keys: set[str] = {_args_key(tool, args)}
+        # Approval gate (2026-12-23 Minimax round): a planned step that
+        # spends, publishes, sends, deletes or needs a password waits for
+        # the user on the HUD. The planner already marked those steps with
+        # an "approval" reason; this is where it is actually enforced, so
+        # an irreversible action cannot slip through as "done".
+        _gate_reason = str(step.get("approval") or "").strip()
+        if _gate_reason:
+            try:
+                from core import approval as _approval
+                _lvl = _approval.classify(tool, args)
+                if True:
+                    _tasks.set_step_status(sid, "awaiting_user",
+                                           error=f"approval required: {_gate_reason}")
+                    _journal.write("step_awaiting_approval", task_id=task_id,
+                                   step_id=sid, tool=tool, reason=_gate_reason)
+                    self._notify(f"SYS: ⏸ {verb} — needs your approval "
+                                 f"({_gate_reason}).")
+                    return
+            except Exception as _gate_err:
+                # Fail closed: an approval-marked step never runs because
+                # the gate itself broke.
+                print(f"[Worker] approval gate note: {_gate_err}")
+                _tasks.set_step_status(sid, "awaiting_user",
+                                       error=f"approval required: {_gate_reason}")
+                self._notify(f"SYS: ⏸ {verb} — needs your approval "
+                             f"({_gate_reason}).")
+                return
         _journal.write("step_start", task_id=task_id, step_id=sid,
                        tool=tool, verb=verb, args=args)
         try:

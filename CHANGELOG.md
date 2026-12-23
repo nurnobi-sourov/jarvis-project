@@ -6,6 +6,43 @@ The version shows in the window title, header, footer and the
 startup panel line `SYS: JARVIS v<version> (...)`, so a pull can be
 verified before testing. Never reuse a version for a different build.
 
+## v2026.12.23.9 — Muse review of Minimax branch, critical fixes, merged to development
+- Reviewed minimax-test@2e1b52e (20 files). Real wins kept: tri-state profile
+  verification (unreadable != match), verify_profile tool, router wired into
+  planner LLM path, did-B guard, garble/repair/tone modules.
+- Critical fixes before merge: stale repaired text could hijack the NEXT
+  utterance's intent/brain route; turn-evidence clear was dead code; garble
+  repair mangled meaning (bondhu->bondho, jail->trial ai, kore->korechi);
+  repair detection missed Bengali script (হয় নাই / ভুল); worker approval
+  gate now fails closed; router strips JSON fences; repair instruction
+  sent once per utterance, not per transcript chunk.
+
+## v2026.12.23.8 — Minimax round: honest verification & serious register
+- Chrome profile identity is now READ BACK, never assumed. `core/profile_verify.py`
+  gives a tri-state verdict (match / mismatch / **unknown**); an unreadable
+  front-window identity used to count as a match, which is how YouTube ended up
+  in the wrong profile with a false "Verified". `open_profile` now reports
+  UNVERIFIED / NOT verified instead of claiming success, and re-verifies after
+  the Profiles-menu repair. New read-only tool: `browser_control(action="verify_profile")`.
+- Asked-A/did-B guard (`core/tool_relevance.py`): a tool call whose target is a
+  different site, the previous topic, or a site the ask never mentions is refused
+  BEFORE it runs, so the wrong action never happens.
+- Verify-before-claim (`core/verify_gate.py` now consulted on the live voice path):
+  a completion claim needs a VERIFIED tool result behind it; otherwise code tells
+  the model to check the real state before saying "done".
+- Honest repair (`core/repair.py`): "wrong" now starts a code-driven cycle — admit
+  once, diagnose with a tool, repair, re-verify, report verified facts only.
+- Serious register (`core/tone_guard.py`): childlike / excited / cartoon replies are
+  re-issued in a professional register, in code, not only in the prompt.
+- Bengali/Banglish garble repair (`core/garble.py`) runs on the live path before the
+  relevance anchor, the intent read and the fast-plan route.
+- Model router is now actually wired: the planner calls through
+  `model_router.call_json`, so difficulty picks the tier and the provider chain runs.
+  Gemini cooldown shortened so one transient error cannot disable planning.
+- Worker steps carrying an approval reason (spend/publish/send/delete/password) now
+  pause as `awaiting_user` instead of executing unchecked.
+- API-key status surfaced at startup without ever printing a key.
+
 ## v2026.12.23.5 — 27-bag hearing pin + named split
 - Transcription pinned bn-BD/en-US + custom vocabulary (trial ai etc);
   foreign-language garble of Bengali greeting canonicalised, never
