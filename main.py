@@ -777,6 +777,13 @@ class JarvisLive:
         self._prev_user_topic = ""
         self._correction_memory = None
         self._relevance_corrected_for = ""
+        # Verify-before-claim (2026-12-23 Minimax round): the tool results
+        # seen in THIS turn, each classified verified/unverified. A "done"
+        # claim is only allowed when a VERIFIED result backs it — the live
+        # path had no such evidence at all before this.
+        self._turn_evidence: list[dict] = []
+        # Honest repair cycle: admit -> diagnose -> repair -> re-verify.
+        self._repair_cycle = None
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
         self._proactive        = ProactiveEngine()
         self._last_user_speech = time.monotonic()  # updated on every user utterance
@@ -1689,6 +1696,24 @@ class JarvisLive:
             agent_cursor.begin_activity()
         try:
             result = await self._execute_tool_inner(fc)
+            # Record this tool result as evidence for the verify-before-
+            # claim gate: was the end state actually verified?
+            try:
+                from core.verify_gate import classify_result as _cr
+                _pl = result.response or {}
+                _res_txt = ""
+                if isinstance(_pl, dict):
+                    _res_txt = str(_pl.get("result")
+                                   or _pl.get("error") or "")
+                _cls = _cr(_res_txt, fc.name, dict(fc.args or {}))
+                self._turn_evidence.append({
+                    "tool": fc.name,
+                    "result": _res_txt[:400],
+                    "verified": bool(_cls.get("done_allowed")),
+                    "reason": str(_cls.get("reason") or ""),
+                })
+            except Exception as _ev_err:
+                print(f"[JARVIS] evidence note: {_ev_err}")
             try:
                 _a = str((fc.args or {}).get("action") or "").lower()
                 if fc.name in ("browser_control", "browser_autopilot") and _a in (
@@ -1920,6 +1945,26 @@ class JarvisLive:
                     args = {"action": "plan", "goal": _goal_txt}
             except Exception as _route_err:
                 print(f"[Router] note: {_route_err}")
+
+        # Did-B guard (2026-12-23 Minimax round): the user asked A and this
+        # call targets B. A spoken-answer guard cannot repair an action that
+        # already ran, so the call is checked BEFORE it runs.
+        try:
+            from core import tool_relevance as _tr
+            _anch = getattr(self, "_answer_anchor", None)
+            if _anch:
+                _bad = _tr.unrelated_target(_anch, name, args)
+                if _bad:
+                    print(f"[JARVIS] did-B guard blocked {name} -> {_bad}")
+                    return types.FunctionResponse(
+                        id=fc.id, name=name,
+                        response={"result": (
+                            f"BLOCKED by the relevance guard: this call targets "
+                            f"{_bad}. The user's actual ask was: "
+                            f"{str(_anch.get('literal') or '')[:200]}. Do that "
+                            f"instead, or say plainly that you cannot.")})
+        except Exception:
+            pass
 
         # Prevent infinite identical tool-call loops (e.g. Live model repeatedly
         # calling browser_control(click_video, sort="popular") after it already succeeded).
@@ -2936,6 +2981,50 @@ class JarvisLive:
                                 in_buf.append(txt)
                                 self._last_user_text = " ".join(in_buf).strip()
                                 self._last_user_speech = time.monotonic()
+                                # A new utterance invalidates the previous
+                                # turn's evidence: nothing verified then may
+                                # back a claim made now.
+                                if not in_buf:
+                                    self._turn_evidence.clear()
+                                # Anchor the CURRENT ask the moment it is
+                                # heard, not at turn end. The model answers
+                                # while the turn is still open, so a guard
+                                # that only anchors afterwards cannot stop
+                                # a B-answer from being spoken.
+                                try:
+                                    from core import answer_relevance as _ar_live
+                                    _live_in = " ".join(in_buf).strip()
+                                    if _live_in:
+                                        self._answer_anchor = _ar_live.anchor(
+                                            _live_in,
+                                            stale_topic=self._prev_user_topic)
+                                except Exception:
+                                    pass
+                                # Honest repair: the user says "wrong".
+                                # Admit once, diagnose the real state,
+                                # repair, re-verify — never deflect.
+                                try:
+                                    from core import repair as _rep
+                                    _said = " ".join(in_buf).strip()
+                                    if _rep.is_correction(_said):
+                                        if self._repair_cycle is None:
+                                            self._repair_cycle = _rep.RepairCycle(
+                                                kind="user_correction",
+                                                evidence=getattr(
+                                                    self, "_last_out_logged", ""))
+                                            self.ui.write_log(
+                                                "SYS: REPAIR cycle started — "
+                                                "admit, diagnose, repair, "
+                                                "re-verify.")
+                                        self._turn_evidence.clear()
+                                        self.plugin_say(
+                                            _rep.instruction(
+                                                kind="user_correction",
+                                                evidence=getattr(
+                                                    self, "_last_out_logged", "")),
+                                            internal=True)
+                                except Exception:
+                                    pass
                                 # Instant <50ms auto-scroll brake: never wait 5s
                                 # for an LLM stop_scroll tool round-trip when
                                 # the user says 'ব্রেক' / 'break' / 'থামো' / 'stop'!
@@ -3136,6 +3225,52 @@ class JarvisLive:
                                                 "answer to that ask.", internal=True)
                                 except Exception as _ar2_err:
                                     print(f"[JARVIS] relevance check: {_ar2_err}")
+                                # Verify-before-claim (2026-12-23 Minimax
+                                # round): a completion claim needs a VERIFIED
+                                # tool result behind it. Without one the
+                                # model is told to check the real state
+                                # before saying it is done — no claim of
+                                # success on faith.
+                                try:
+                                    from core.verify_gate import (
+                                        speak_done_allowed as _sda,
+                                        claims_done as _cd)
+                                    if _cd(full_out):
+                                        _has_verified = any(
+                                            e.get("verified")
+                                            for e in getattr(
+                                                self, "_turn_evidence", []))
+                                        _vd = _sda(full_out, _has_verified)
+                                        if not _vd["done_allowed"]:
+                                            self.ui.write_log(
+                                                "SYS: VERIFY gate — done claim "
+                                                "without verified evidence.")
+                                            self.plugin_say(
+                                                "STOP. You just said that is done, "
+                                                "but no verified tool result "
+                                                "backs it. Check the real state "
+                                                "now with the tool that reads "
+                                                "it, then report only what you "
+                                                "verified. If it is not done, say "
+                                                "so plainly.", internal=True)
+                                except Exception as _vg_err:
+                                    print(f"[JARVIS] verify gate: {_vg_err}")
+                                # Serious-operator tone gate: a reply that
+                                # reads childlike is re-issued in a
+                                # professional register (one steady voice,
+                                # no cartoon persona, no filler).
+                                try:
+                                    from core.tone_guard import (
+                                        check_tone as _ct)
+                                    _tone = _ct(full_out)
+                                    if not _tone["ok"]:
+                                        self.ui.write_log(
+                                            "SYS: TONE gate — "
+                                            f"{_tone['reasons']}")
+                                        self.plugin_say(
+                                            _tone["instruction"], internal=True)
+                                except Exception as _tg_err:
+                                    print(f"[JARVIS] tone gate: {_tg_err}")
                                 # 24-bag question loop: same clarifying
                                 # question twice => act, don't ask again.
                                 try:
