@@ -6,6 +6,15 @@ The version shows in the window title, header, footer and the
 startup panel line `SYS: JARVIS v<version> (...)`, so a pull can be
 verified before testing. Never reuse a version for a different build.
 
+## v2026.12.23.5 — 27-bag hearing pin + named split
+- Transcription pinned bn-BD/en-US + custom vocabulary (trial ai etc);
+  foreign-language garble of Bengali greeting canonicalised, never
+  blamed on user; apology/retry/driver-excuse bans in relevance guard.
+- Named split "chrome 70% jarvis 30%": atomic, own panel resizes
+  in-process (min width 420 so 30% possible), both verified.
+- New tab verified by tab-count growth + active URL.
+- Frustrated repeat re-runs instead of dedupe lock.
+
 ## v2026.12.23.2 — answer-relevance + live wiring
 - Answer-relevance hard guard: anchor to exact latest ask, stale-topic
   B-answer detection, early audio brake, correction memory.

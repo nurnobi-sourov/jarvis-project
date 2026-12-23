@@ -136,6 +136,13 @@ def repair_command(text: str, *, context: str = "") -> str:
         return "tab bondho koro"
     if low in ("no", "na", "না") and ("pause" in ctx or "পজ" in ctx):
         return "na, pause thak"  # answer, not a new command
+    # 27-bag: Bengali greeting transcribed as Italian/other language.
+    # Short foreign-looking utterance from a Bengali user is garble,
+    # never proof he switched language.
+    if re.fullmatch(r"(chiamo la suora|kiya hota( tumhara)?|"
+                    r"ki obostha( tumar| tumhara)?|kemon acho|"
+                    r"ciao|buongiorno|hola|bonjour)[!.? ]*", low):
+        return "ki obostha tumar"
     out = repair_entities(t)
     if "profile" in low or "প্রোফাইল" in t:
         out = re.sub(r"\b(advertisers?|child|jal|jail)\b(?!\s*ai)",
@@ -175,7 +182,10 @@ def no_results_retry_queries(query: str) -> list[str]:
 _CLARIFY = re.compile(
     r"(ki korte chan|ki korte chao|কি করতে চান|কি করতে চাও|"
     r"aro kichu|আরো কিছু|jante chan|জানতে চান|bolun|বলুন|"
-    r"what (do|would) you|how can i help|ki lagbe|কি লাগবে)", re.I)
+    r"what (do|would) you|how can i help|ki lagbe|কি লাগবে|"
+    r"abar chesta korbo|আবার চেষ্টা করব|shall i retry|try again\?|"
+    r"dukkhito|দুঃখিত|sorry|display (driver|resolution)|"
+    r"driver update)", re.I)
 
 
 class QuestionLoopBreaker:

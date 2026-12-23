@@ -129,8 +129,8 @@ def resize_window(spec: dict, *, runner=None, screen: Screen | None = None,
     if actual:
         return (f"FAILED: window resize {label} not exact — actual "
                 f"{actual[2]}x{actual[3]} at ({actual[0]},{actual[1]}), "
-                f"{check['reason']}. App minimum size or fullscreen/Space "
-                f"may be refusing; not claiming done.")
+                f"{check['reason']}. Quote actual bounds only; do not "
+                f"invent a cause or ask permission to retry.")
     return f"FAILED: window resize {label} could not run ({err})."
 
 
@@ -189,7 +189,7 @@ def window_control(params: dict, *, runner=None,
         spec = wl.parse_window_command(str(text))
     if spec is None and params.get("kind"):
         spec = {"kind": params["kind"], "app": params.get("app") or ""}
-        for k in ("pct", "side", "w", "h", "span", "ratios", "count"):
+        for k in ("pct", "side", "w", "h", "span", "ratios", "count", "targets"):
             if params.get(k) is not None:
                 spec[k] = params[k]
     if spec is None:
@@ -198,6 +198,61 @@ def window_control(params: dict, *, runner=None,
                 "'1200x800 koro'.")
     if params.get("app"):
         spec["app"] = params["app"]
+    if spec["kind"] == "split_named":
+        return arrange_named(spec, runner=runner, screen=screen)
     if spec["kind"] == "split":
         return arrange_windows(spec, runner=runner, screen=screen)
     return resize_window(spec, runner=runner, screen=screen)
+
+# ── Named split incl. Jarvis own panel (27-bag) ─────────────────────
+_OWN_WINDOW_HANDLER = None
+
+def register_own_window_handler(fn):
+    """main.py registers ui.request_window_rect so Jarvis can resize
+    its OWN panel in-process (AppleScript/frontmost resized Chrome)."""
+    global _OWN_WINDOW_HANDLER
+    _OWN_WINDOW_HANDLER = fn
+
+def arrange_named(spec, *, runner=None, screen=None, sleep=time.sleep,
+                  own_handler=None) -> str:
+    runner = runner or _osascript
+    if _OS != "Darwin" and runner is _osascript and own_handler is None:
+        return "FAILED: window arrange needs macOS (AppleScript)."
+    scr = screen or _screen(runner)
+    if scr is None:
+        return "FAILED: could not determine the pinned display size."
+    ratios = spec.get("ratios") or [70, 30]
+    targets = spec.get("targets") or ["Google Chrome", "JARVIS"]
+    rects = wl.split_rects(scr, ratios)
+    handler = own_handler or _OWN_WINDOW_HANDLER
+    done, failed = [], []
+    for target, rect in zip(targets, rects):
+        if target == "JARVIS":
+            if handler is None:
+                failed.append("JARVIS panel: no own-window handler")
+                continue
+            try:
+                actual = handler(rect)
+            except Exception as e:
+                failed.append(f"JARVIS panel: {e}")
+                continue
+        else:
+            actual, _m, err = _set_rect(runner, target, rect)
+            if not wl.verify_bounds(actual, rect)["ok"]:
+                sleep(0.15)
+                a2, _m, err = _set_rect(runner, target, rect, size_first=True)
+                if a2 and (actual is None or _delta(a2, rect) < _delta(actual, rect)):
+                    actual = a2
+        check = wl.verify_bounds(actual, rect)
+        if check["ok"]:
+            done.append(f"{target} {actual[2]}x{actual[3]} at ({actual[0]},{actual[1]})")
+        else:
+            failed.append(f"{target} actual={actual} target={rect} {check['reason']}")
+    ratio_s = "/".join(str(r) for r in ratios)
+    if not failed:
+        return (f"Verified arrange {'+'.join(targets)} {ratio_s}: "
+                + "; ".join(done) + f" on pinned display {scr.w}x{scr.h}.")
+    return (f"FAILED: arrange {ratio_s} incomplete — done: "
+            f"{'; '.join(done) or 'none'}; failed: {'; '.join(failed)}. "
+            "Quote these actual bounds only; do not invent a cause, "
+            "do not ask permission to retry.")

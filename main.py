@@ -830,6 +830,12 @@ class JarvisLive:
         self.ui.get_actions = self._action_registry.get_tool_declarations
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
+        try:
+            from actions.window_control import register_own_window_handler
+            register_own_window_handler(self.ui.request_window_rect)
+        except Exception:
+            pass
+        self._transcription_hints = True
         # Version/capability startup line (2026-12-23 standing order):
         # user verifies pull took effect from this exact panel line.
         try:
@@ -1563,8 +1569,19 @@ class JarvisLive:
 
         cfg = dict(
             response_modalities=["AUDIO"],
-            output_audio_transcription={},
-            input_audio_transcription={},
+            output_audio_transcription=(
+                types.AudioTranscriptionConfig(
+                    language_codes=["bn-BD", "en-US"])
+                if getattr(self, "_transcription_hints", True) else {}),
+            input_audio_transcription=(
+                types.AudioTranscriptionConfig(
+                    language_codes=["bn-BD", "en-US"],
+                    custom_vocabulary=[
+                        "trial ai", "Jarvis", "ki obostha tumar",
+                        "kemon acho", "notun tab", "profile",
+                        "YouTube", "Facebook", "Khalid Farhan",
+                        "percent", "parsent", "display", "Chrome"])
+                if getattr(self, "_transcription_hints", True) else {}),
             system_instruction="\n".join(parts),
             tools=[{"function_declarations": _all_decls}],
             # Asks the server to issue session-resumption handles. Enabled but
@@ -1742,8 +1759,11 @@ class JarvisLive:
             if decision["action"] != "execute_plan":
                 return
             goal = decision["goal"]
-            if goal == getattr(self, "_last_routed_goal", ""):
+            if goal == getattr(self, "_last_routed_goal", "") and not (
+                    decision.get("emotion") or {}).get("frustrated"):
                 return
+            if (decision.get("emotion") or {}).get("frustrated"):
+                self._last_routed_goal = ""  # repeat after failure re-runs
             self._reflex_gen += 1
             gen = self._reflex_gen
             speech_ts = time.monotonic()
@@ -3924,6 +3944,19 @@ class JarvisLive:
                 # (preview API drift) — drop them first, because they are the
                 # newest fields and the cheapest to lose. Proactive audio is
                 # tried again on the next pass if the error persists.
+                if getattr(self, "_transcription_hints", False) and (
+                    "transcription" in err_str.lower()
+                    or "language_code" in err_str.lower()
+                    or "custom_vocabulary" in err_str.lower()
+                    or "INVALID_ARGUMENT" in err_str
+                    or "Unknown name" in err_str
+                ):
+                    self._transcription_hints = False
+                    self.ui.write_log(
+                        "SYS: Transcription language hints rejected — "
+                        "reconnecting without them.")
+                    continue
+
                 if self._tuned_live and (
                     "INVALID_ARGUMENT" in err_str
                     or "Unknown name" in err_str

@@ -6,8 +6,9 @@ header badge, footer, and the startup panel line, so the user can
 verify a pull actually took effect before testing. Never reuse a
 version number for a different build.
 """
-JARVIS_VERSION = "2026.12.23.4"
-BUILD_NAME = "26-bag + context layers + model router + API keys settings"
+JARVIS_VERSION = "2026.12.23.5"
+BUILD_NAME = "27-bag hearing pin + named 70/30 split + apology-loop guard"
 CAPABILITIES = ("intent, notify, autonomous, relevance-guard, "
                 "context-layers, model-router, api-keys-settings, "
-                "tab-transfer, any-percent resize, self-diagnose")
+                "tab-transfer, any-percent resize, self-diagnose, "
+                "bn-transcription-pin, named-split, verified-new-tab")

@@ -35,7 +35,7 @@ from core.orchestrator import approval_needed
 _DOMAINS = [
     ("conversation",
      r"^\s*((hello|hi|hey|হ্যালো)( jarvis)?|jarvis|ki obostha|"
-     r"kiya hota|kemon acho|কেমন আছো|কি অবস্থা|thanks|dhonnobad|"
+     r"kiya hota|kemon acho|কেমন আছো|কি অবস্থা|chiamo la suora|ciao|thanks|dhonnobad|"
      r"ধন্যবাদ|valo acho)( tumar| tumhara| tumi| apni)?[!.? ]*$",
      "a natural reply to a greeting/small talk",
      "connection, no task implied"),

@@ -242,11 +242,11 @@ def _window_args(spec: dict, text: str) -> dict:
     """browser_control args for a parsed window-layout spec. Verified
     result must contain 'Verified' — a resize claim without read-back
     bounds matching the target is a failure, not done (Skydive rule)."""
-    action = "arrange_windows" if spec.get("kind") == "split" \
+    action = "arrange_windows" if spec.get("kind") in ("split","split_named") \
         else "resize_window"
     args = {"action": action, "browser": "chrome", "text": text,
             "kind": spec.get("kind"), "app": spec.get("app") or ""}
-    for k in ("pct", "side", "w", "h", "span", "ratios", "count"):
+    for k in ("pct", "side", "w", "h", "span", "ratios", "count", "targets"):
         if spec.get(k) is not None:
             args[k] = spec[k]
     return args

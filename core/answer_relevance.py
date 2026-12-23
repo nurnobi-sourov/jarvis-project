@@ -147,8 +147,25 @@ def check_answer(anch: dict, answer: str) -> dict:
         reasons.append("stale_topic_answered_not_latest")
     _greet = bool(re.fullmatch(
         r"\s*(hello|hi|hey|হ্যালো|ki obostha|kiya hota|kemon acho|"
-        r"কেমন আছো|কি অবস্থা)( tumar| tumhara| jarvis)?[!.? ]*",
+        r"কেমন আছো|কি অবস্থা|chiamo la suora|ciao)( tumar| tumhara| jarvis)?[!.? ]*",
         (anch.get("literal") or "").lower()))
+    # 27-bag bans: never blame a foreign language for garbled Bengali,
+    # never invent display/driver excuses, never ask permission to retry.
+    if re.search(r"(italian|ইতালিয়ান|foreign language|onno bhasha|"
+                 r"অন্য ভাষা).{0,30}(bujhi na|bujhte pari na|বুঝি না|"
+                 r"বুঝতে পারি না|don't understand)", low):
+        reasons.append("foreign_language_blame_for_garble")
+    if re.search(r"(display (driver|resolution)|driver update|"
+                 r"ডিসপ্লে (ড্রাইভার|রেজোলিউশন))", low) and not re.search(
+            r"(driver|resolution|ড্রাইভার|রেজোলিউশন)",
+            (anch.get("literal") or "").lower()):
+        reasons.append("invented_display_excuse")
+    if re.search(r"(abar chesta korbo|আবার চেষ্টা করব|shall i retry|"
+                 r"try again\?)", low):
+        reasons.append("asks_permission_to_retry")
+    if _greet and re.search(r"(ager kaj|আগের কাজ|previous (work|task))",
+                            low):
+        reasons.append("stale_apology_on_greeting")
     if topic and coverage == 0 and len(ans) >= 20 and not _greet:
         reasons.append("zero_topic_overlap")
     # Question-type mismatch: why-ask needs a reason, how_much a number,

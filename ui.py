@@ -91,7 +91,7 @@ APP_VERSION  = f"MARK LV · v{_JV}"
 APP_PROTOCOL = APP_VERSION.split()[-1]
 
 _DEFAULT_W, _DEFAULT_H = 1220, 780
-_MIN_W,     _MIN_H     = 880, 610
+_MIN_W,     _MIN_H     = 420, 520  # 27-bag: 30% panel must be possible
 _LEFT_W  = 198
 _RIGHT_W = 282
 
@@ -4278,6 +4278,7 @@ class MainWindow(QMainWindow):
     _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
     _quiz_hide_sig  = pyqtSignal()
     _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
+    _rect_sig       = pyqtSignal(object, object)  # (rect, done_event+holder)
 
     def __init__(self, face_path: str):
         super().__init__()
@@ -4617,6 +4618,7 @@ class MainWindow(QMainWindow):
         self._quiz_sig.connect(self._show_quiz)
         self._quiz_hide_sig.connect(self._hide_quiz)
         self._review_sig.connect(self._show_review)
+        self._rect_sig.connect(self._apply_window_rect)
         self._cam_stop = threading.Event()
 
         # Camera preview overlay (child of central widget, positioned in resizeEvent)
@@ -5720,6 +5722,21 @@ class MainWindow(QMainWindow):
             self._refresh_memory_view()
         elif key == "plugins":
             self._refresh_plugins_view()
+
+    def _apply_window_rect(self, rect, holder):
+        """27-bag: resize OWN panel on Qt thread, read back actual."""
+        try:
+            x, y, w, h = (int(v) for v in rect)
+            self.showNormal()
+            self.setMinimumSize(420, 520)
+            self.setGeometry(x, y, w, h)
+            self.raise_(); self.activateWindow()
+            g = self.frameGeometry()
+            holder["actual"] = (g.x(), g.y(), g.width(), g.height())
+        except Exception as e:
+            holder["actual"] = None; holder["error"] = str(e)
+        finally:
+            holder["event"].set()
 
     def _tick_clock(self):
         self._clock_lbl.setText(time.strftime("%H:%M:%S"))
@@ -9112,6 +9129,14 @@ class JarvisUI:
             self._floating_pill.set_muted_safe(self._win._muted)
         except Exception:
             pass
+
+    def request_window_rect(self, rect):
+        """Thread-safe own-panel resize with verified read-back."""
+        import threading as _th
+        holder = {"event": _th.Event(), "actual": None}
+        self._win._rect_sig.emit(tuple(rect), holder)
+        holder["event"].wait(timeout=3.0)
+        return holder.get("actual")
 
     def write_log(self, text: str):
         self._win._log_sig.emit(text)

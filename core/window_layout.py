@@ -116,6 +116,59 @@ def _target_app(t: str) -> str:
     return ""  # frontmost app
 
 
+def _all_percents(t: str):
+    """All percent values in order (digits or spoken words)."""
+    out=[]
+    for m in re.finditer(r"(\d{1,3})\s*(?:%|percent|parcent|persent|parsent|parsen|persan|shotangsho|পার্সেন্ট|শতাংশ)", t):
+        v=int(m.group(1))
+        if 5<=v<=100: out.append((m.start(),v))
+    for word in sorted(_WORD_NUM, key=len, reverse=True):
+        for m in re.finditer(rf"(?:^|\s)({re.escape(word)})\s*(?:%|percent|parcent|parsent|persan|shotangsho|persent|পার্সেন্ট|শতাংশ)", t):
+            out.append((m.start(),_WORD_NUM[word]))
+    out.sort()
+    # dedupe same position
+    seen=set(); res=[]
+    for pos,v in out:
+        if pos in seen: continue
+        seen.add(pos); res.append(v)
+    return res
+
+def _named_split(t: str):
+    """27-bag: 'chrome 70% jarvis 30% rakho' / reverse / spoken numbers.
+    Two named targets each with a percent = split_named, left target
+    first-mentioned. Jarvis own panel is a real target."""
+    pcts=_all_percents(t)
+    if len(pcts)<2: return None
+    targets=[]
+    for name,app in (("chrome","Google Chrome"),("ক্রোম","Google Chrome"),
+                     ("browser","Google Chrome"),("jarvis","JARVIS"),
+                     ("জার্ভিস","JARVIS"),("panel","JARVIS"),("প্যানেল","JARVIS")):
+        i=t.find(name)
+        if i>=0 and app not in [a for _,a in targets]:
+            targets.append((i,app))
+    if len(targets)<2: return None
+    targets.sort()
+    # pair percent nearest after each target, else order pairing
+    ratios=[]
+    # positions of percents
+    pos=[]
+    for m in re.finditer(r"(\d{1,3})\s*(?:%|percent|parcent|persent|parsent|parsen|persan|shotangsho|পার্সেন্ট|শতাংশ)", t):
+        pos.append((m.start(),int(m.group(1))))
+    if len(pos)>=2:
+        for ti,_app in targets[:2]:
+            after=[v for p,v in pos if p>ti]
+            ratios.append(after[0] if after else pcts[len(ratios)])
+    else:
+        ratios=pcts[:2]
+    if sum(ratios)!=100:
+        # normalise only if close (70/30 spoken as 70 and 30 exactly usually)
+        if abs(sum(ratios)-100)>5: return None
+        ratios=[round(ratios[0]*100/sum(ratios)),0]
+        ratios[1]=100-ratios[0]
+    return {"kind":"split_named","app":targets[0][1],
+            "targets":[a for _,a in targets[:2]],"ratios":ratios,"count":2}
+
+
 def parse_window_command(text: str) -> dict | None:
     """Parse a window sizing/arranging command into a layout spec.
 
@@ -141,6 +194,9 @@ def parse_window_command(text: str) -> dict | None:
         "half", "ordhek", "অর্ধেক", "fullscreen", "full screen", "%",
         "percent", "parsent", "পার্সেন্ট"))
 
+    named = _named_split(t)
+    if named:
+        return named
     # Two/three windows side by side (profiles or windows).
     two = bool(re.search(
         r"\b(duto|duti|two|2|dui|দুটো|দুটি|দুই)\b[^.]{0,30}"

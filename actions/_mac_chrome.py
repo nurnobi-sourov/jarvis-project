@@ -1325,6 +1325,8 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "",
                 result = _open_new_tab_in_front(bkey, clean_url)
                 _LAST_PROFILE_OPEN = (_t.monotonic(), bkey,
                                       matched["dir"], norm_u)
+                if str(result).startswith("FAILED"):
+                    return result
                 return (f"Verified: new tab in {app} profile "
                         f"'{matched['display']}' window"
                         + (f" at {clean_url}." if clean_url else "."))
@@ -1639,6 +1641,19 @@ def navigate(browser: str, url: str) -> str:
     return f"Opened {url} in {app}."
 
 
+def _front_tab_count(browser: str) -> int:
+    app = app_name(browser)
+    if not app or not is_running(browser):
+        return 0
+    try:
+        out = _run_osascript(
+            f'tell application "{app}" to return count of tabs of front window',
+            timeout=5.0)
+        return int(out.strip() or "0")
+    except Exception:
+        return 0
+
+
 def new_tab(browser: str, url: str = "") -> str:
     """Open a new tab in the front window (or create a window) and point it
     at `url` if given."""
@@ -1677,11 +1692,32 @@ def new_tab(browser: str, url: str = "") -> str:
             f'  end if\n'
             f'end tell'
         )
+    before = _front_tab_count(browser)
     _run_osascript(script, timeout=15.0)
     ensure_window_on_pinned_display(app)
     if url:
         arm_auto_ad_skip(browser, boost_seconds=25.0)
-    return f"Opened new tab in {app}" + (f" at {url}" if url else ".")
+    # 27-bag verify: tab count must grow (or first window) and active
+    # URL must match — reusing an existing New Tab page is NOT a new tab.
+    import time as _t2
+    after, cur = before, ""
+    for _ in range(6):
+        after = _front_tab_count(browser)
+        try:
+            cur = active_url(browser) or ""
+        except Exception:
+            cur = ""
+        host_ok = (not url) or (url.split("/")[2] if "://" in url else url) in cur
+        if (after > before or before == 0) and host_ok:
+            break
+        _t2.sleep(0.4)
+    host = (url.split("/")[2] if "://" in url else url) if url else ""
+    if after > before or before == 0:
+        if not url or host in cur:
+            return (f"Verified: new tab in {app} (tabs {before}->{after})"
+                    + (f" at {cur}" if cur else "."))
+    return (f"FAILED: new tab not verified in {app} (tabs {before}->{after}, "
+            f"active={cur!r}, wanted={url!r}). Do not claim a new tab opened.")
 
 
 def _incognito_script(app: str, url: str = "") -> str:
