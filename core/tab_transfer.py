@@ -371,6 +371,8 @@ def parse_profile_switch(text: str) -> dict | None:
     if re.search(r"\b(likhe|likho|লিখে|type|send|pathao|পাঠাও|search|"
                  r"chalao|video)\b", low):
         return None
+    if re.search(r"\b(new tab|notun tab|নতুন ট্যাব|tab)\b", low):
+        return None  # 26-bag: tab request in profile, not bare switch
     if re.search(r"\b(youtube|facebook|chatgpt|gmail|google|instagram|"
                  r"whatsapp|video|site|page|github|notion|gemini|youtube|yutub)\b", low):
         return None

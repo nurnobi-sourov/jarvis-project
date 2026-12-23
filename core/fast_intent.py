@@ -127,6 +127,8 @@ class _Plan:
         self.site: str | None = None  # current site name (context)
         self.last_typed: str = ""
         self.last_query: str = ""
+        self.new_tab = False  # 26-bag: "notun tab-e X kholo" = new TAB
+        # inside same profile window, never extra window/tab pile
 
     def add(self, verb, tool, args, verify=None):
         if not self.have(tool):
@@ -157,6 +159,10 @@ class _Plan:
             verb = verb + " (incognito)"
         if self.profile:
             args["profile"] = self.profile
+        if self.new_tab:
+            args["new_tab"] = True
+            self.new_tab = False
+            verb = verb + " (new tab, same profile window)"
         self.site = site or self.site
         return self.add(verb, "browser_control", args,
                         verify={"kind": "url_contains",
@@ -284,14 +290,40 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
                   low)
     if m and m.group(1).strip() not in _SITE_URLS:
         _prof = m.group(1).strip()
-        for _ in range(4):
-            _prof = re.sub(r"^(jarvis|please|plz|ekhon)\s+", "", _prof)
+        for _ in range(6):
+            _prof = re.sub(r"^(jarvis|please|plz|ekhon|youtube|facebook|"
+                           r"chatgpt|gmail|google|kholo|khule|open|"
+                           r"notun tab|new tab)\s+", "", _prof)
         plan.profile = _prof
-        g = (g[:m.start()] + " " + g[m.end():]).strip(" ,")
+        # 26-bag: "youtube kholo trial ai profile e..." — site/verb words
+        # stripped from the profile name belong to the command, restore.
+        _stripped = m.group(1).strip()[:len(m.group(1).strip())-len(_prof)].strip()
+        g = (_stripped + " " + g[:m.start()] + " " + g[m.end():]).strip(" ,")
         low = g.lower()
         if not g:
             return
 
+    # New-tab context (26-bag): may combine with profile+site in one
+    # clause. Previously the new_tab branch returned early and dropped
+    # the site/profile, or go_to dropped the new-tab intent entirely.
+    if re.search(r"\b(new tab|notun tab|নতুন ট্যাব|arekta tab|"
+                 r"extra tab)\b", low):
+        plan.new_tab = True
+        g = re.sub(r"\b(ekta |arekta )?(new tab|notun tab|নতুন ট্যাব|"
+                   r"extra tab)(e|te|a|এ|তে)?\b", " ", g,
+                   flags=re.IGNORECASE)
+        g = re.sub(r"\s+", " ", g).strip(" ,")
+        low = g.lower()
+        if not g or re.fullmatch(r"(jarvis|please|plz|kholo|open|koro|খোলো|করো|\s|,)+",
+                                 g, re.IGNORECASE):
+            args = {"action": "new_tab", "browser": "chrome"}
+            if plan.profile:
+                args["profile"] = plan.profile
+            plan.new_tab = False
+            plan.add("new tab (same profile window)", "browser_control",
+                     args, verify={"kind": "result_contains",
+                                   "text": "Verified"})
+            return
     # Incognito context: may combine with the rest of the clause.
     if any(w in low for w in _INCOGNITO_WORDS):
         plan.incognito = True
@@ -359,6 +391,9 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
                         "query": query, "browser": "chrome"}
                 if plan.profile:
                     args["profile"] = plan.profile
+                if plan.new_tab:
+                    args["new_tab"] = True
+                    plan.new_tab = False
                 if plan.incognito:
                     args["incognito"] = True
                     plan.incognito = False

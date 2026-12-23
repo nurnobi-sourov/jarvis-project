@@ -145,7 +145,11 @@ def check_answer(anch: dict, answer: str) -> dict:
     # Stale topic answered instead of latest ask = classic B-answer.
     if stale_overlap and not overlap:
         reasons.append("stale_topic_answered_not_latest")
-    if topic and coverage == 0 and len(ans) >= 20:
+    _greet = bool(re.fullmatch(
+        r"\s*(hello|hi|hey|হ্যালো|ki obostha|kiya hota|kemon acho|"
+        r"কেমন আছো|কি অবস্থা)( tumar| tumhara| jarvis)?[!.? ]*",
+        (anch.get("literal") or "").lower()))
+    if topic and coverage == 0 and len(ans) >= 20 and not _greet:
         reasons.append("zero_topic_overlap")
     # Question-type mismatch: why-ask needs a reason, how_much a number,
     # status a state, command an action/verified result.
@@ -156,7 +160,7 @@ def check_answer(anch: dict, answer: str) -> dict:
         reasons.append("why_ask_no_reason_given")
     if qt == "how_much" and not re.search(r"\d", ans):
         reasons.append("how_much_ask_no_number")
-    if qt == "status" and not re.search(
+    if qt == "status" and not _greet and not re.search(
             r"\b(hoye|হয়ে|cholche|চলছে|shesh|শেষ|done|running|"
             r"atke|আটকে|complete|progress|push|test)\b", low):
         reasons.append("status_ask_no_state_given")

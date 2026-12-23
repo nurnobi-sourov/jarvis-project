@@ -83,6 +83,7 @@ FAST = "fast"              # short classification, extraction, one-line decision
 SMART = "smart"            # reasoning, generation, long documents, images
 VISION_AGENT = "vision_agent"  # fast multimodal GUI reasoning (REST first, LIVE fallback)
 SEARCH = "search"          # grounded search — REST only, see below
+HARD = "hard"              # hard plan/recovery/business decision (router)
 
 # A rung that means "ask the Live model instead", through a short throwaway
 # session rather than the REST text API.
@@ -152,6 +153,11 @@ _LADDERS = {
     # returning an answer with no sources behind it.
     SEARCH: ("gemini-2.5-flash", "gemini-3.5-flash", "gemini-2.5-flash-lite",
              "gemini-flash-latest"),
+    # Hard decisions: strongest same-key model first (free quota is small,
+    # cooldown rests it on 429), then flash ladder. Router may then try
+    # optional free OpenRouter/Nvidia providers (core/model_router.py).
+    HARD: ("gemini-2.5-pro", "gemini-3.5-flash", "gemini-2.5-flash",
+           LIVE, "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
 }
 
 # The conversation's own model, and ONE careful fallback behind it.

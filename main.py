@@ -1074,7 +1074,7 @@ class JarvisLive:
             return await loop.run_in_executor(None, undo_stack.undo_last)
         raise RuntimeError(f"agent cannot dispatch tool {tool!r}")
 
-    def plugin_say(self, instruction: str) -> None:
+    def plugin_say(self, instruction: str, internal: bool = False) -> None:
         """
         Thread-safe speech channel for plugins: lets a plugin ask JARVIS to
         say something short WHILE its run() is still executing (plugins block
@@ -1100,8 +1100,10 @@ class JarvisLive:
             _terminal = any(k in _low_i for k in (
                 "task #", "finished", "failed", "blocked", "outcome",
                 "approval", "confirm", "previous computer task"))
-            if not _terminal and not _ssp(instruction or ""):
-                self.ui.write_log(f"SYS: (quiet) {instruction[:120]}")
+            if not internal and not _terminal and not _ssp(instruction or ""):
+                # Never log raw internal instructions (26-bag: user saw
+                # "(quiet) STOP. That answer does not address...").
+                self.ui.write_log("SYS: (quiet) progress note suppressed")
                 return
         except Exception:
             pass
@@ -1117,12 +1119,12 @@ class JarvisLive:
         _queue_busy = bool(getattr(self, "audio_in_queue", None)
                            and not self.audio_in_queue.empty())
         if _speaking_now or _queue_busy:
-            if _terminal:
+            if _terminal or internal:
                 threading.Timer(2.5, self.plugin_say,
-                                args=(instruction,)).start()
+                                args=(instruction,),
+                                kwargs={"internal": internal}).start()
             else:
-                self.ui.write_log(
-                    f"SYS: (quiet, speaking) {instruction[:100]}")
+                self.ui.write_log("SYS: (quiet) note held while speaking")
             return
         _seen[_key] = _now
         loop = getattr(self, "_loop", None)
@@ -1537,12 +1539,27 @@ class JarvisLive:
         except Exception as _recent_err:
             print(f"[JARVIS] Recent context format note: {_recent_err}")
 
-        parts = [time_ctx, identity_ctx]
-        if mem_str:
-            parts.append(mem_str)
-        if recent_ctx:
-            parts.append(recent_ctx)
-        parts.append(sys_prompt)
+        # Three explicit context layers (2026-12-23): Default (all
+        # users) / Dynamic User (this user) / Conversation (session).
+        # Resume handle => server already has conversation; do not
+        # re-inject stale recent tail (duplicate/stale topic leak).
+        from core.context_layers import assemble as _ctx_assemble
+        _dynamic = identity_ctx + (("\n" + mem_str) if mem_str else "") + (
+            "\n[USER ALIASES] Chrome profile 'trial ai' is this user's "
+            "profile; 'Khalid Farhan' is a reference creator he follows; "
+            "Meta Ads account 'কবিতা' is his. These are THIS user's "
+            "facts, not defaults for anyone else.\n")
+        _convo = "" if getattr(self, "_resume_handle", None) else recent_ctx
+        _assembled = _ctx_assemble(sys_prompt, _dynamic, _convo,
+                                   now_str=time_ctx)
+        try:
+            from core.context_layers import layer_summary as _ls
+            from core.model_router import status_line as _router_line
+            self.ui.write_log("SYS: " + _ls(sys_prompt, _dynamic, _convo)
+                              + " | " + _router_line())
+        except Exception:
+            pass
+        parts = [_assembled]
 
         cfg = dict(
             response_modalities=["AUDIO"],
@@ -3094,7 +3111,7 @@ class JarvisLive:
                                                 _verdict["correction_instruction"]
                                                 + " One short correction in "
                                                 "his language, then the real "
-                                                "answer to that ask.")
+                                                "answer to that ask.", internal=True)
                                 except Exception as _ar2_err:
                                     print(f"[JARVIS] relevance check: {_ar2_err}")
                                 # 24-bag question loop: same clarifying
@@ -3115,7 +3132,7 @@ class JarvisLive:
                                             f"{self._last_brain_goal or self._last_user_text}. "
                                             "Execute it now with tools. "
                                             "One short calm line only, "
-                                            "in their language.")
+                                            "in their language.", internal=True)
                                         if self._last_brain_goal:
                                             self._brain_reflex_schedule(
                                                 self._last_brain_goal)

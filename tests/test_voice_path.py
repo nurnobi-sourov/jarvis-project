@@ -25,7 +25,8 @@ def test_interrupted_expires():
 
 
 def test_plugin_say_not_mid_speech():
-    assert "quiet, speaking" in MAIN
+    assert "note held while speaking" in MAIN
+    assert "(quiet) {instruction" not in MAIN  # 26-bag no raw leak
     assert "threading.Timer(2.5, self.plugin_say" in MAIN
 
 

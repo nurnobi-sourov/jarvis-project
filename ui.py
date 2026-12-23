@@ -2490,8 +2490,8 @@ class SetupOverlay(QWidget):
             """)
             return le
 
-        layout.addWidget(_lbl("◈  INITIALISATION REQUIRED", 13, True))
-        layout.addWidget(_lbl("Configure J.A.R.V.I.S. before first boot.", 9, color=C.PRI_DIM))
+        layout.addWidget(_lbl("🔑  API KEYS / SETTINGS", 13, True))
+        layout.addWidget(_lbl("Change keys anytime. Saved masked in config/api_keys.json — restart Jarvis after changing Gemini key.", 9, color=C.PRI_DIM))
         layout.addSpacing(4)
 
         sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
@@ -2503,6 +2503,22 @@ class SetupOverlay(QWidget):
         self._key_input = _line_edit("AIza…", password=True,
                                      prefill=existing.get("gemini_api_key", ""))
         layout.addWidget(self._key_input)
+        self._extra_key_inputs = {}
+        for _k, _label, _ph in (
+                ("openrouter_api_key", "OPENROUTER API KEY (free, optional)", "sk-or-…"),
+                ("nvidia_api_key", "NVIDIA API KEY (free, optional)", "nvapi-…"),
+                ("anthropic_api_key", "CLAUDE / ANTHROPIC KEY (later, optional)", "sk-ant-…"),
+                ("openai_api_key", "CHATGPT / OPENAI KEY (later, optional)", "sk-…"),
+                ("custom_name", "CUSTOM PROVIDER NAME (optional)", "e.g. Groq"),
+                ("custom_base_url", "CUSTOM BASE URL (OpenAI-compatible)", "https://…/v1"),
+                ("custom_model", "CUSTOM MODEL", "model-name"),
+                ("custom_api_key", "CUSTOM API KEY", "key…")):
+            layout.addWidget(_lbl(_label, 8, color=C.TEXT_DIM,
+                                   align=Qt.AlignmentFlag.AlignLeft))
+            _inp = _line_edit(_ph, password=_k.endswith("_api_key"),
+                              prefill=existing.get(_k, ""))
+            self._extra_key_inputs[_k] = _inp
+            layout.addWidget(_inp)
 
         # ── Text-LLM backend selector ──────────────────────────────────────
         layout.addSpacing(6)
@@ -2566,7 +2582,17 @@ class SetupOverlay(QWidget):
         self._sel(self._sel_os)
         layout.addSpacing(8)
 
-        init_btn = QPushButton("▸  INITIALISE SYSTEMS")
+        self._api_test_status = _lbl(
+            "Empty field + Save = remove that key. Keys never leave this Mac.",
+            8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self._api_test_status)
+        test_btn = QPushButton("🔌  TEST CONNECTION (Gemini + filled keys)")
+        test_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
+        test_btn.setFixedHeight(32)
+        test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        test_btn.clicked.connect(self._test_api_keys)
+        layout.addWidget(test_btn)
+        init_btn = QPushButton("💾  SAVE API KEYS")
         init_btn.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
         init_btn.setFixedHeight(34)
         init_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -2631,6 +2657,31 @@ class SetupOverlay(QWidget):
             widget.styleSheet() + f" QLineEdit {{ border: 1px solid {C.RED}; }}"
         )
 
+    def _test_api_keys(self):
+        self._api_test_status.setText("Testing…")
+        fields = {"gemini_api_key": self._key_input.text().strip()}
+        for k, w in self._extra_key_inputs.items():
+            if k.endswith("_api_key"):
+                fields[k] = w.text().strip()
+        base = self._extra_key_inputs.get("custom_base_url")
+        def _run():
+            from core.api_keys import test_connection
+            out = []
+            for f, k in fields.items():
+                if not k:
+                    continue
+                ok, msg = test_connection(
+                    f, k, base.text().strip() if base else "")
+                out.append(f"{f.replace('_api_key','')}: "
+                           f"{'✅' if ok else '❌'} {msg}")
+            text = " · ".join(out) or "No keys filled to test."
+            try:
+                self._api_test_status.setText(text)
+            except Exception:
+                pass
+        import threading as _th
+        _th.Thread(target=_run, daemon=True).start()
+
     def _submit(self):
         key = self._key_input.text().strip()
         if not key:
@@ -2652,6 +2703,8 @@ class SetupOverlay(QWidget):
             "llm_provider":   pid,
             "llm_api_key":    llm_key,   # empty string for ollama; fine
             "llm_model":      llm_model,
+            **{k: w.text().strip()
+               for k, w in self._extra_key_inputs.items()},
         })
 
 
@@ -5987,7 +6040,7 @@ class MainWindow(QMainWindow):
         for text, callback in (
             ("Voice and devices", self._open_audio_devices),
             ("Assistant controls", lambda: self._ctrl_btn.click()),
-            ("Connection setup", self._show_setup),
+            ("🔑 API Keys", self._show_setup),
         ):
             button = QPushButton(text)
             button.setFixedHeight(34)
@@ -6383,7 +6436,7 @@ class MainWindow(QMainWindow):
         action_grid.setHorizontalSpacing(10)
         action_grid.setVerticalSpacing(10)
         actions = (
-            ("Connection and providers", "Edit API providers and runtime configuration", self._show_setup),
+            ("🔑 API KEYS — Gemini / OpenRouter / Nvidia / Claude", "Change API keys anytime (masked) — Gemini voice key + free provider keys", self._show_setup),
             ("Voice and audio devices", "Choose the configured assistant voice and devices", self._open_audio_devices),
             ("Appearance and identity", "Customize assistant identity and interface accent", self._open_customize),
             ("Voice controls", "Wake word, push-to-talk, and microphone controls", lambda: self._ctrl_btn.click()),
@@ -8749,7 +8802,7 @@ class MainWindow(QMainWindow):
         existing = _read_full_config()
         ov = SetupOverlay(self.centralWidget(), existing=existing)
         cw = self.centralWidget()
-        ow, oh = 480, 560
+        ow, oh = 520, min(820, max(560, cw.height() - 40))
         ov.setGeometry(
             (cw.width()  - ow) // 2,
             (cw.height() - oh) // 2,
@@ -8789,6 +8842,14 @@ class MainWindow(QMainWindow):
             merged["llm_api_key"] = llm_key
         if llm_model:
             merged["llm_model"] = llm_model
+        for _k in ("openrouter_api_key", "nvidia_api_key",
+                   "anthropic_api_key", "openai_api_key",
+                   "custom_api_key", "custom_base_url",
+                   "custom_model", "custom_name"):
+            if payload.get(_k):
+                merged[_k] = payload[_k].strip()
+            elif _k in payload:
+                merged.pop(_k, None)
 
         API_FILE.write_text(json.dumps(merged, indent=4), encoding="utf-8")
 

@@ -3296,7 +3296,7 @@ def browser_control(
                     pass
             else:
                 p_url = (params.get("url") or "").strip()
-            result = _macchrome.open_profile(browser or "chrome", profile=params["profile"], url=p_url)
+            result = _macchrome.open_profile(browser or "chrome", profile=params["profile"], url=p_url, new_tab=bool(params.get("new_tab")) or action == "new_tab")
             _log(player, result)
             return result
         if _registry.has(browser):

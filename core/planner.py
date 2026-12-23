@@ -433,12 +433,16 @@ def plan_goal(goal: str,
     # stays on the Live Flash model either way: its job is hearing/speaking
     # and tool choice, and a bigger Live model would add latency to every
     # syllable without fixing tool/network waits.
-    _hard = len(goal) > 110 or any(
-        w in goal.lower() for w in
-        ("then", "তারপর", "tarpor", "research", "report", "compare",
-         "campaign", "তৈরি", "banaw", "build", "fix", "debug"))
+    from core.model_router import difficulty as _diff
+    _level = _diff(goal, steps=6 if len(goal) > 220 else 0)
+    _hard = _level == "hard"
+    if log:
+        log(f"[Router] difficulty={_level} tier="
+            f"{'hard' if _hard else 'fast/smart'}")
     raw = _gem.as_json(
-        [system, user], tier=_gem.SMART if _hard else _gem.FAST,
+        [system, user],
+        tier=_gem.HARD if _hard else _gem.SMART if len(goal) > 110
+        else _gem.FAST,
         timeout_ms=12_000, default=None,
     )
     if raw is None and not _hard:

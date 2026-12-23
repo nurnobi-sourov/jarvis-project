@@ -1237,7 +1237,12 @@ def _profile_matches(front: str, matched: dict) -> bool:
     return False
 
 
-def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> str:
+def _open_new_tab_in_front(browser: str, url: str = "") -> str:
+    return new_tab(browser, url)
+
+
+def open_profile(browser: str = "chrome", profile: str = "", url: str = "",
+                 new_tab: bool = False) -> str:
     """Open or switch to a specific Chrome/Brave/Edge user profile by name or
     email (e.g. 'trial ai', 'Md Nurnobi', 'dev'), optionally opening `url` in
     that profile. Verifies a real browser window actually opened — if Chrome's
@@ -1305,6 +1310,37 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> s
         clean_url = "https://" + clean_url
     norm_u = clean_url.rstrip("/").lower()
 
+    # 26-bag: already in this profile's window -> reuse it. Launching
+    # --profile-directory again stacks an EXTRA window, which the user
+    # then has to clean up. New tab means tab inside THIS window.
+    if matched and _window_count(bkey) > 0:
+        try:
+            _front0 = front_profile_name(bkey)
+        except Exception:
+            _front0 = ""
+        if _profile_matches(_front0, matched):
+            if new_tab:
+                new_tab_fn = globals().get("new_tab")
+                # local name shadow: call module-level via dict lookup
+                result = _open_new_tab_in_front(bkey, clean_url)
+                _LAST_PROFILE_OPEN = (_t.monotonic(), bkey,
+                                      matched["dir"], norm_u)
+                return (f"Verified: new tab in {app} profile "
+                        f"'{matched['display']}' window"
+                        + (f" at {clean_url}." if clean_url else "."))
+            if clean_url:
+                cur = ""
+                try:
+                    cur = active_url(bkey) or ""
+                except Exception:
+                    pass
+                if norm_u not in cur.rstrip("/").lower():
+                    navigate(bkey, clean_url)
+            _LAST_PROFILE_OPEN = (_t.monotonic(), bkey, matched["dir"],
+                                  norm_u)
+            return (f"Verified: already in {app} profile "
+                    f"'{matched['display']}'"
+                    + (f" at {clean_url}." if clean_url else "."))
     # Duplicate-call debounce: if Gemini emits two identical open_profile / go_to(profile=...)
     # calls within 6s while a window is already open, do NOT open a duplicate 2nd tab!
     if matched:
@@ -1313,6 +1349,7 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> s
             prev_b == bkey
             and prev_dir == matched["dir"]
             and (prev_u == norm_u or not norm_u)
+            and not new_tab
             and (_t.monotonic() - prev_ts) < 30.0
             and _window_count(bkey) > 0
         ):
@@ -1359,7 +1396,9 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "") -> s
                         f"profile. Retry open_profile or click the '{matched['name'] or want}' "
                         f"profile window first."
                     )
-                if clean_url:
+                if new_tab and clean_url:
+                    _open_new_tab_in_front(bkey, clean_url)
+                elif clean_url:
                     try:
                         cur = active_url(bkey)
                     except Exception:

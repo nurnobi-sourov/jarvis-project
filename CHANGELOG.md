@@ -17,3 +17,21 @@ verified before testing. Never reuse a version for a different build.
 
 ## v2026.12.23.1 — intent + notification (previous, unversioned)
 - Intent/context understanding, task completion notification.
+
+## v2026.12.23.3 — 26-bag + context layers + model router + API keys
+- 26-bag: "notun tab-e YouTube kholo trial ai profile-e" now opens a
+  new TAB inside the same profile window (both word orders); already
+  in that profile = reuse window, no extra window stacking.
+- Internal correction instructions no longer leak into panel as
+  "(quiet) STOP..." and actually reach the model (internal channel).
+- Greeting ("ki obostha tumar") = conversation, not unknown_project;
+  greeting answer is not flagged as drift.
+- Three context layers in live voice path: Default (all users) /
+  Dynamic User (this user) / Conversation (session, latest wins);
+  resume no longer re-injects stale recent tail.
+- Model router: easy=flash-lite, standard=flash, hard plan/recovery=
+  stronger Gemini tier (same key), then optional free OpenRouter /
+  Nvidia if keys set; Claude/ChatGPT slots disabled until armed.
+  429/5xx cooldown + fallback chain.
+- Settings: clear "🔑 API KEYS" card; Gemini/OpenRouter/Nvidia/
+  Claude/OpenAI masked fields, saved in config/api_keys.json.
