@@ -1115,8 +1115,32 @@ _PROFILE_ROOTS = {
 }
 
 
+_PROFILE_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_PROFILE_CACHE_TTL = 5.0
+
+
 def _read_chromium_profiles(browser: str = "chrome") -> list[dict]:
-    """Read profile directory -> human display names from Chromium's Local State."""
+    """Read profile directory -> human display names from Chromium's Local State.
+
+    Cached for a few seconds (2026-12-23 Minimax round): this reads the
+    Local State file AND every profile's Preferences file, and it used to
+    run on every single open_profile / list_profiles call — several file
+    reads per tool call for an answer that changes only when the user
+    creates a profile. A short TTL removes that cost without ever hiding
+    a profile the user just added.
+    """
+    import time as _t_cache
+    _bkey_cache = (browser or "chrome").lower().strip()
+    _hit = _PROFILE_CACHE.get(_bkey_cache)
+    if _hit and (_t_cache.monotonic() - _hit[0]) < _PROFILE_CACHE_TTL:
+        return [dict(p) for p in _hit[1]]
+    _profs = _read_chromium_profiles_uncached(browser)
+    _PROFILE_CACHE[_bkey_cache] = (_t_cache.monotonic(), _profs)
+    return [dict(p) for p in _profs]
+
+
+def _read_chromium_profiles_uncached(browser: str = "chrome") -> list[dict]:
+    """Uncached profile discovery (see the cached wrapper above)."""
     from pathlib import Path
     bkey = (browser or "chrome").lower().strip()
     rel, _ = _PROFILE_ROOTS.get(bkey, _PROFILE_ROOTS["chrome"])
@@ -1308,6 +1332,7 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "",
     global _LAST_PROFILE_OPEN
     from pathlib import Path
     import time as _t
+    _PROFILE_CACHE.clear()   # a switch can change what exists / is current
 
     want = (profile or "").strip()
     if not want or want.lower() in ("onno", "other", "another", "অন্য"):
