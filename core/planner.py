@@ -439,12 +439,18 @@ def plan_goal(goal: str,
     if log:
         log(f"[Router] difficulty={_level} tier="
             f"{'hard' if _hard else 'fast/smart'}")
-    raw = _gem.as_json(
-        [system, user],
-        tier=_gem.HARD if _hard else _gem.SMART if len(goal) > 110
-        else _gem.FAST,
-        timeout_ms=12_000, default=None,
+    # Model router (2026-12-23 Minimax round): the tier is decided by the
+    # router from the goal's difficulty, and the provider chain actually
+    # runs (Gemini first, then any free provider the user configured).
+    from core.model_router import call_json as _mr_json
+    raw, _prov = _mr_json(
+        "\n\n".join([system, user]), goal=goal, steps=6 if len(goal) > 220 else 0,
+        timeout_s=20.0,
+        gemini_call=lambda pr, tier: _gem.as_json(
+            [pr], tier=tier, timeout_ms=12_000, default=None),
     )
+    if log and _prov:
+        log(f"[Router] provider={_prov}")
     if raw is None and not _hard:
         # FAST produced nothing usable — one SMART attempt before failing.
         raw = _gem.as_json(
