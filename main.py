@@ -1568,8 +1568,10 @@ class JarvisLive:
         try:
             from core.context_layers import layer_summary as _ls
             from core.model_router import status_line as _router_line
+            from core.api_keys import router_status as _keys_line
             self.ui.write_log("SYS: " + _ls(sys_prompt, _dynamic, _convo)
-                              + " | " + _router_line())
+                              + " | " + _router_line()
+                              + " | " + _keys_line())
         except Exception:
             pass
         parts = [_assembled]
@@ -2993,10 +2995,23 @@ class JarvisLive:
                                 # a B-answer from being spoken.
                                 try:
                                     from core import answer_relevance as _ar_live
+                                    from core import garble as _gar
                                     _live_in = " ".join(in_buf).strip()
+                                    # Garble repair BEFORE the code reasons
+                                    # about the utterance: the relevance
+                                    # anchor, the intent read and the fast
+                                    # plan all need the canonical words.
+                                    _repaired = _gar.repair(
+                                        _live_in,
+                                        context=getattr(self, "_last_brain_goal", ""))
+                                    if _repaired != _live_in:
+                                        self._live_repaired_text = _repaired
+                                        self.ui.write_log(
+                                            "SYS: TRANSCRIPTION repaired — "
+                                            f"{_live_in[:60]!r} -> {_repaired[:60]!r}")
                                     if _live_in:
                                         self._answer_anchor = _ar_live.anchor(
-                                            _live_in,
+                                            _repaired or _live_in,
                                             stale_topic=self._prev_user_topic)
                                 except Exception:
                                     pass
@@ -3181,7 +3196,25 @@ class JarvisLive:
                                     print(f"[JARVIS] relevance anchor: {_ar_err}")
                                 # 24-bag brain reflex: code executes clear
                                 # commands if the model only talks.
-                                self._brain_reflex_schedule(full_in)
+                                # The deterministic brain and the intent read
+                                # must see the repaired words, or they
+                                # misroute the same garbled command the
+                                # anchor just fixed.
+                                _intent_in = getattr(self, "_live_repaired_text",
+                                                     "") or full_in
+                                try:
+                                    from core import intent_notify as                                         _ui_intent2
+                                    _iv2 = _ui_intent2.understand_intent(
+                                        _intent_in)
+                                    self.ui.write_log(
+                                        "SYS: [Intent] domain="
+                                        f"{_iv2['domain']} "
+                                        f"real_goal={_iv2['real_goal'][:60]} "
+                                        f"conditions={_iv2['conditions']} "
+                                        f"clarify={bool(_iv2['clarify'])}")
+                                except Exception:
+                                    pass
+                                self._brain_reflex_schedule(_intent_in)
                             in_buf = []
 
                             full_out = " ".join(out_buf).strip()
