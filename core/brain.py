@@ -91,7 +91,7 @@ _ENTITIES = [
     (r"\b(yo\s*yoyo|yoyo|yo\s*yo|yoo\s*yoo)\s*(honey|hani|hony)\s*"
      r"(singh|singer|sing|shing)?\b", "Yo Yo Honey Singh"),
     (r"\b(mr\.?\s*beast|mister\s*beast|mrbeast|mistar\s*bist)\b", "MrBeast"),
-    (r"\b(trial|trail|tryal|child|chail|jal|jail|try|trai|trayal|"
+    (r"\b(trial|trail|tryal|child|chail|jal|jail|try|trai|trayal|italian|italy|"
      r"advertisers?|advisers?)\s*\.?\s*(ai|a\.i\.|a)\b", "trial ai"),
     (r"\btrial\s*a\b", "trial ai"),
     (r"\b(yutub|youtub|iu\s*tube)\b", "YouTube"),
@@ -318,6 +318,8 @@ _PROFILE_ALIASES = {
     "try ai": "trial ai", "trail ai": "trial ai", "tryal ai": "trial ai",
     "trial a": "trial ai", "chail ai": "trial ai", "trial ai": "trial ai",
     "child": "trial ai", "jal": "trial ai", "advertisers": "trial ai",
+    "italian": "trial ai", "italy": "trial ai", "italy ai": "trial ai",
+    "italee": "trial ai", "e trial ai": "trial ai",
 }
 
 

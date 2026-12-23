@@ -65,3 +65,14 @@ def test_transcription_pin_and_own_window_wired():
     assert "_MIN_W,     _MIN_H     = 420, 520" in ui
     mac = (ROOT / "actions/_mac_chrome.py").read_text()
     assert "tabs {before}->{after}" in mac
+
+def test_word_order_and_italian_profile():
+    for g in ("facebook kholo notun tab e trial ai profile e",
+              "notun tab e trial ai profile e facebook kholo",
+              "italian profile e notun tab e facebook kholo"):
+        a = fast_plan(g)[0]["args"]
+        assert a["profile"] == "trial ai" and a["new_tab"] is True, (g, a)
+
+def test_bengali_greeting_variants():
+    for g in ("কি অবস্থা তোমার", "হ্যালো জারভিস", "ki obostha tomar"):
+        assert understand_intent(g)["domain"] == "conversation", g

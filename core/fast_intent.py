@@ -277,7 +277,7 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
         return
 
     # Chrome profile context: "profile trial ai te ..." prefix form.
-    m0 = re.search(r"^profile\s+([a-z0-9][a-z0-9 ._-]{0,28}?)\s+(?:e|te|a)\b",
+    m0 = re.search(r"^profile\s+([a-z0-9][a-z0-9 ._-]{0,60}?)\s+(?:e|te|a)\b",
                    low)
     if m0:
         plan.profile = m0.group(1).strip()
@@ -286,14 +286,19 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
         if not g:
             return
     # Chrome profile context: "trial ai profile e ..." (not a site name).
-    m = re.search(r"([a-z0-9][a-z0-9 ._-]{0,28}?)\s+profile\s*(?:e|te|a|এ|তে)?\b",
+    m = re.search(r"([a-z0-9][a-z0-9 ._-]{0,60}?)\s+profile\s*(?:e|te|a|এ|তে)?\b",
                   low)
     if m and m.group(1).strip() not in _SITE_URLS:
         _prof = m.group(1).strip()
         for _ in range(6):
             _prof = re.sub(r"^(jarvis|please|plz|ekhon|youtube|facebook|"
                            r"chatgpt|gmail|google|kholo|khule|open|"
-                           r"notun tab|new tab)\s+", "", _prof)
+                           r"notun tab|new tab|e|te|a)\s+", "", _prof)
+        try:
+            from core.brain import canonical_profile as _cp
+            _prof = _cp(_prof)
+        except Exception:
+            pass
         plan.profile = _prof
         # 26-bag: "youtube kholo trial ai profile e..." — site/verb words
         # stripped from the profile name belong to the command, restore.
@@ -311,7 +316,7 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
             r"\b(close|kete dao|bondho koro|বন্ধ করো)\b", low):
         plan.new_tab = True
         g = re.sub(r"\b(ekta |arekta )?(new tab|notun tab|নতুন ট্যাব|"
-                   r"extra tab)(e|te|a|এ|তে)?\b", " ", g,
+                   r"extra tab)(?:\s*(?:e|te|a|এ|তে))?\b", " ", g,
                    flags=re.IGNORECASE)
         g = re.sub(r"\s+", " ", g).strip(" ,")
         low = g.lower()
