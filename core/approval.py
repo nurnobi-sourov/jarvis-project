@@ -155,6 +155,20 @@ def set_lvl2_auto(category: str, allow: bool) -> None:
     _PREFS_PATH.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
 
 
+def gate_reason(tool: str, args: dict | None = None) -> str:
+    """Human-readable reason this call needs the user's approval.
+
+    Returns "" when the call may run unattended. Used by the live voice
+    path to decide whether a tool may execute at all, before it runs.
+    """
+    cls = classify(tool, args)
+    if cls.level >= 3:
+        return cls.reason
+    if cls.level == 2:
+        return "mutating but recoverable action"
+    return ""
+
+
 def gate(tool: str, args: dict | None,
          *, title: str, detail: str,
          run: Callable[[], str],
