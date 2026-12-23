@@ -38,6 +38,36 @@ def save_keys(values: dict, base=None) -> dict:
     except Exception: pass
     return {k: bool(data.get(k)) for k in FIELDS}
 
+def status(base=None) -> dict:
+    """Which providers are CONFIGURED (never the key values).
+
+    Used by the live path and the panel so the user can see, in one
+    place, which providers the model router may use — without any
+    secret ever being printed, logged or spoken.
+    """
+    try:
+        data = json.loads(config_path(base).read_text(encoding="utf-8"))
+    except Exception:
+        data = {}
+    out: dict[str, bool] = {}
+    for field in FIELDS:
+        out[field] = bool(str(data.get(field) or "").strip())
+    return out
+
+
+def router_status(base=None) -> str:
+    """One line: which optional providers the model router can use."""
+    st = status(base)
+    bits = ["gemini=on"]
+    for field, label in (("openrouter_api_key", "openrouter"),
+                         ("nvidia_api_key", "nvidia"),
+                         ("anthropic_api_key", "claude"),
+                         ("openai_api_key", "chatgpt"),
+                         ("custom_api_key", "custom")):
+        bits.append(f"{label}={'on' if st.get(field) else 'off'}")
+    return "KEYS " + " ".join(bits)
+
+
 def test_connection(field: str, key: str, base_url: str = "",
                     timeout_s: float = 10.0) -> tuple[bool, str]:
     """Ping provider models/auth endpoint. Never returns the key."""
