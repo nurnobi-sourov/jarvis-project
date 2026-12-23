@@ -460,7 +460,18 @@ def plan_goal(goal: str,
         except Exception:
             pass
         raise PlanError("planner returned nothing")
-    return _validate(raw, tool_names)
+    try:
+        return _validate(raw, tool_names)
+    except Exception as _ve:
+        if _hard:
+            raise
+        raw2 = _gem.as_json(
+            [system, user + f"\nPrevious plan invalid: {_ve}. "
+             "Return a valid plan only."],
+            tier=_gem.HARD, timeout_ms=20_000, default=None)
+        if raw2 is None:
+            raise
+        return _validate(raw2, tool_names)
 
 
 def commit_plan(goal: str, steps: list[dict]) -> int:

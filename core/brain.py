@@ -239,6 +239,12 @@ def reflex_decision(user_text: str, *, media_playing: bool = False,
                     "emotion": emotion, "goal": last_goal}
         return {"action": "none", "reason": "status_check",
                 "emotion": emotion, "goal": repaired}
+    if re.search(r"(extra|beshi|অতিরিক্ত).{0,20}(tab|window)|"
+                 r"(tab|window).{0,20}(extra|beshi)|keno.{0,30}"
+                 r"(tab|window).{0,20}(khul|open)", low):
+        return {"action": "execute_plan", "reason": "complaint_repair",
+                "emotion": emotion,
+                "goal": "extra tab ta bondho koro"}
     if speech_gate.is_stop_command(repaired):
         return {"action": "execute_plan", "reason": "stop",
                 "emotion": emotion, "goal": repaired}

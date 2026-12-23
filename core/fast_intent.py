@@ -307,7 +307,8 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
     # clause. Previously the new_tab branch returned early and dropped
     # the site/profile, or go_to dropped the new-tab intent entirely.
     if re.search(r"\b(new tab|notun tab|নতুন ট্যাব|arekta tab|"
-                 r"extra tab)\b", low):
+                 r"extra tab)\b", low) and not re.search(
+            r"\b(close|kete dao|bondho koro|বন্ধ করো)\b", low):
         plan.new_tab = True
         g = re.sub(r"\b(ekta |arekta )?(new tab|notun tab|নতুন ট্যাব|"
                    r"extra tab)(e|te|a|এ|তে)?\b", " ", g,

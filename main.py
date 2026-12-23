@@ -1174,7 +1174,7 @@ class JarvisLive:
                 if event:
                     decision = ledger.decide(
                         tid, event, detail=msg,
-                        verified=(event == "success"),
+                        verified=("verified" in low),
                         expected_seconds=120 if event == "started" else 0)
                     if decision["notify"]:
                         self.plugin_say(
@@ -2980,6 +2980,8 @@ class JarvisLive:
 
                             full_in = " ".join(in_buf).strip()
                             if full_in:
+                                self._prev_out_logged = getattr(
+                                    self, "_last_out_logged", "")
                                 self._last_out_logged = ""   # new exchange
                                 self.ui.write_log(f"You: {full_in}")
                                 self._session_log.append(f"User: {full_in}")
@@ -3040,10 +3042,10 @@ class JarvisLive:
                                         self._correction_memory = \
                                             _ar.CorrectionMemory()
                                     if _ar.is_correction(full_in) and \
-                                            getattr(self, "_last_out_logged", ""):
+                                            getattr(self, "_prev_out_logged", ""):
                                         self._correction_memory.learn(
                                             self._prev_user_topic or full_in,
-                                            self._last_out_logged)
+                                            self._prev_out_logged)
                                         self.ui.write_log(
                                             "SYS: RELEVANCE correction "
                                             "learned — that wrong answer "

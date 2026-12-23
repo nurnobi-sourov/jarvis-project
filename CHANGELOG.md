@@ -35,3 +35,10 @@ verified before testing. Never reuse a version for a different build.
   429/5xx cooldown + fallback chain.
 - Settings: clear "🔑 API KEYS" card; Gemini/OpenRouter/Nvidia/
   Claude/OpenAI masked fields, saved in config/api_keys.json.
+
+## v2026.12.23.4 — audit follow-up
+- Complaint ("keno extra tab khulle") -> repair close-tab, no lecture.
+- Profile fuzzy match threshold >=70; worker verified only on real
+  "verified" evidence; correction memory survives turn reset;
+  planner invalid plan escalates once to HARD tier; HARD ladder
+  full Flash first (Pro free-tier honest caveat).

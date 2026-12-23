@@ -92,7 +92,7 @@ def test_api_keys_settings_visible():
 
 def test_version_bumped():
     from core.version import JARVIS_VERSION
-    assert JARVIS_VERSION == "2026.12.23.3"
+    assert JARVIS_VERSION == "2026.12.23.4"
 
 
 def test_api_keys_save_remove_and_test_shape(tmp_path=None):

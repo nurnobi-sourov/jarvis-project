@@ -156,7 +156,8 @@ _LADDERS = {
     # Hard decisions: strongest same-key model first (free quota is small,
     # cooldown rests it on 429), then flash ladder. Router may then try
     # optional free OpenRouter/Nvidia providers (core/model_router.py).
-    HARD: ("gemini-2.5-pro", "gemini-3.5-flash", "gemini-2.5-flash",
+    HARD: ("gemini-3.5-flash", "gemini-3.6-flash", "gemini-2.5-flash",
+           "gemini-2.5-pro",
            LIVE, "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
 }
 

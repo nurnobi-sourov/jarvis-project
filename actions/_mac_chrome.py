@@ -1301,7 +1301,7 @@ def open_profile(browser: str = "chrome", profile: str = "", url: str = "",
             r = _dl.SequenceMatcher(None, nf, want_n).ratio()
             if r >= 0.72:
                 score = max(score, int(r * 90))
-        if score > best_score:
+        if score >= 70 and score > best_score:
             best_score = score
             matched = p
 
