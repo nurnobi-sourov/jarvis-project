@@ -299,6 +299,8 @@ python main.py
 | **API Key** | Free Gemini API key (entered on first launch → `config/api_keys.json`) |
 | **GPU** | **Not required.** The avatar is rendered in software, and so is HUD video |
 | **YouTube on the HUD** | `yt-dlp`, installed by `setup.py`. Without it, local files and direct URLs still play and YouTube links open in the browser with an explanation |
+| **Computer control** | macOS: allow Accessibility (and Screen Recording for visual search) for the app that runs Jarvis. Linux: `python3-gi gir1.2-atspi-2.0 wmctrl xdotool bubblewrap`. Check with `python -m core.pc.selftest` |
+| **Phone control** *(optional)* | Android with USB debugging on, and `adb` on this computer. iPhones are not supported |
 | **Wake word** *(optional)* | One-click download from ⚙ → WAKE WORD (`openwakeword`, a few MB, fully local) |
 
 ---
@@ -374,7 +376,9 @@ Everything stays on your machine. There is no MARK server, no telemetry and no a
 |---|---|---|
 | Gemini API key, plugin credentials | `config/api_keys.json` | **Plaintext.** Anyone with your user account can read it. Treat it like a password file. |
 | Dashboard TLS certificate + private key | `config/certs/` | Generated locally, self-signed, never leaves the machine. |
-| What the assistant remembers about you | `memory/long_term.json` | Delete the file to make it forget everything. |
+| What the assistant remembers about you | `memory/long_term.json` (+ `long_term.previous.json`) | Facts and preferences. Encrypted when a key store is available. |
+| Every past conversation | `memory/archive.sqlite` | Encrypted the same way, searched locally. Say "forget everything about X" to erase a topic; delete the `memory/*.json` and `memory/*.sqlite*` files to erase it all. |
+| Files Jarvis makes for you | `~/JarvisWork/` | One folder per task. |
 
 All three are listed in `.gitignore`, so a fork or a pull request cannot leak them by accident. **If you have already committed `config/api_keys.json` anywhere public, revoke that key** at [aistudio.google.com](https://aistudio.google.com/app/apikey) and generate a new one — removing the file in a later commit does not remove it from the history.
 

@@ -71,6 +71,9 @@ _LVL1_READ_ONLY = frozenset({
     "browser_control.click_video", "browser_control.open_profile",
     "browser_control.switch_profile", "browser_control.list_profiles",
     "browser_autopilot", "computer_control", "video_player",
+    # pc_control and pc_operator hold their own risky steps behind core/confirm,
+    # by what is pressed; gating the whole tool here would ask twice.
+    "pc_info", "pc_control", "pc_operator", "phone", "solve", "memory",
 })
 
 _LVL3_IRREVERSIBLE = frozenset({

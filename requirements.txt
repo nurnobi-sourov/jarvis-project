@@ -39,6 +39,14 @@ yt-dlp
 pyautogui
 pyperclip
 pyobjc-framework-Cocoa; sys_platform == "darwin"
+pyobjc-framework-Quartz; sys_platform == "darwin"   # displays, windows, input
+# Android phones: reads the screen in 0.2 s, types any language, and gives Jarvis
+# a hidden second screen on the phone. Without it plain adb is used. Needs adb
+# (Android platform-tools) on this computer.
+uiautomator2>=3.15,<4
+# Linux desktop control uses system packages, where present:
+#   sudo apt install python3-gi gir1.2-atspi-2.0 wmctrl xdotool bubblewrap \
+#                    brightnessctl ddcutil pulseaudio-utils adb
 
 # ── Vision & media ────────────────────────────────────────────────────────────
 pillow>=10,<13

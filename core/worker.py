@@ -289,6 +289,15 @@ class TaskWorker:
                         return
                     self._notify(f"SYS: ✗ {verb} — {err}")
                     return
+                from core import pending as _pend
+                if _pend.is_pending(result):
+                    # Not a result yet. Judging it now would start the job twice.
+                    result = await asyncio.to_thread(_pend.settle, tool, str(result))
+                    if result.startswith("Declined:"):
+                        _tasks.set_step_status(sid, "failed", result=result, error=result)
+                        _journal.write("step_declined", step_id=sid, tool=tool)
+                        self._notify(f"SYS: ✗ {verb} — {result}")
+                        return
                 ok, why = await _verify_settled(
                     verify or None, result, tool, args, pre_url=pre_url)
                 if ok:

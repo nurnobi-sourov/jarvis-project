@@ -68,6 +68,11 @@ def route(goal: str) -> str:
         # straight to the logged-in Ads URL (22-bag: Live model opened
         # Activity Monitor instead). Campaign work also agent (approval gate).
         return "agent"
+    # "phone e youtube kholo" names the phone as the place; the fast plan sends
+    # the whole sentence there instead of opening a site on this computer.
+    from core.pc.intent import parse as _pc_parse
+    if (_pc_parse(goal) or ("",))[0] == "phone":
+        return "agent"
     # Known-site open/go MUST go through agent fast-plan (22-bag: "ChatGPT-te
     # jao" -> incognito Ads login wall). Deterministic direct URL, normal
     # logged-in profile, no incognito unless explicitly asked.

@@ -24,7 +24,7 @@ _VERIFIED_MARK = re.compile(
     r"playing|sent)\b", re.I)
 _READ_ONLY = {"get_url", "get_text", "list_tabs", "list_profiles",
               "get_state", "screenshot", "verify_page", "inspect_form",
-              "dom_snapshot", "search", "web_search"}
+              "dom_snapshot", "search", "web_search", "pc_info"}
 
 
 def claims_done(text: str) -> bool:
@@ -41,6 +41,9 @@ def classify_result(result, tool: str = "", args: dict | None = None,
     if not text:
         return {"done_allowed": False, "reason": "empty result"}
     low = text.lower()
+    if low.startswith(("requested, not verified", "[confirmation_pending]",
+                       "[working]", "still working", "waiting for the owner")):
+        return {"done_allowed": False, "reason": "not verified yet"}
     if low.startswith(_FAIL_HEAD) or "do not claim" in low[:300]:
         return {"done_allowed": False, "reason": "tool reported failure"}
     if _PARTIAL.search(low[:200]):

@@ -1,10 +1,28 @@
-# Architecture
+# Architecture: core/pc
 
-> Owned by: system-architect
+    actions/pc_info.py      tool, read-only    -> core/pc/inventory.py
+    actions/pc_control.py   tool, changes state -> core/pc/{displays,windows,ui,
+                                                   audio,devices,system,android}.py
+    core/pc/host.py         subprocess helpers (argv only, never raises)
+    core/pc/classify.py     pure: is this USB/Bluetooth device a phone?
+    core/pc/parsers.py      pure: OS output -> plain dicts (fixture-tested)
+    core/pc/intent.py       pure: Banglish/Bengali/English -> tool call
+    core/pc/selftest.py     python3 -m core.pc.selftest [--live]
 
-## Stack
-## Modules
-## Data model
-## External integrations
-## Non-functional targets
+Rules
+- Readers return Section(items, error, note). error set => count is unknown.
+- Changers return Outcome(ok, verified, message).
+- Scripts are constant text. Values travel as osascript argv or as environment
+  variables for PowerShell.
+- Private macOS APIs that may abort the process (IOBluetooth) run in a child.
 
+| Area | macOS | Windows | Linux |
+|---|---|---|---|
+| Displays | Quartz | user32 (ctypes) | xrandr, gdctl, kscreen-doctor, wlr-randr |
+| Brightness | DisplayServices, DDC, gamma | WMI, dxva2 DDC | brightnessctl, ddcutil, xrandr |
+| USB | ioreg plist | Get-PnpDevice | /sys/bus/usb |
+| Bluetooth | system_profiler, IOBluetooth | WinRT | bluetoothctl |
+| Keyboard, mouse | hidutil | Get-PnpDevice | /proc/bus/input/devices |
+| Audio | CoreAudio (ctypes) | pycaw | pactl |
+| Any app's UI | AX API | pywinauto UIA | AT-SPI |
+| Phones | adb | adb | adb |

@@ -38,6 +38,45 @@ jobs:
         run: |
           python -m pytest tests/integration/ --tb=short
 
+  pc-control:
+    # The PC, phone, solver and memory layers on every system Jarvis runs on. The
+    # self-test reads the runner's real hardware through the same code the user
+    # gets, so a wrong API call on Windows or Linux fails here and not at home.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install Linux desktop tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb x11-xserver-utils wmctrl xdotool bubblewrap pulseaudio-utils
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-ci.txt psutil pyautogui pyperclip mss pillow beautifulsoup4
+      - name: Windows and Mac bridges
+        if: runner.os != 'Linux'
+        run: pip install "pyobjc-framework-Quartz; sys_platform=='darwin'" "pyobjc-framework-Cocoa; sys_platform=='darwin'" "pywinauto; sys_platform=='win32'" "pycaw; sys_platform=='win32'" "comtypes; sys_platform=='win32'"
+      - name: Tests
+        run: python -m pytest tests/test_pc.py tests/test_solver.py tests/test_memory.py tests/test_guards.py --tb=short
+      - name: Read this machine's real hardware (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python -m core.pc.selftest
+      - name: Read this machine's real hardware
+        if: runner.os != 'Linux'
+        run: python -m core.pc.selftest
+
   smoke-import:
     # Minimal sanity run that the new agent-assistant modules import
     # cleanly on a stock Python with only the CI deps. Catches typos

@@ -139,9 +139,27 @@ def _read_local_key() -> bytes | None:
     return None
 
 
+def keychain_reachable() -> bool:
+    return _try_keyring() is not None
+
+
+def _something_encrypted() -> bool:
+    folder = _BASE_DIR / "memory"
+    for name in ("long_term.json", "long_term.previous.json", "recent_context.json"):
+        try:
+            with open(folder / name, "rb") as f:
+                if f.read(len(_SENTINEL)) == _SENTINEL:
+                    return True
+        except OSError:
+            pass
+    return False
+
+
 def _memory_key() -> bytes | None:
     """Return the Fernet key for memory at rest. Created on first call and
-    then cached in either the OS keychain or a local 0600 file."""
+    then cached in either the OS keychain or a local 0600 file. None while the
+    keychain that holds an existing key is locked: a second key made then would
+    leave everything written before unreadable."""
     Fernet, _ = _try_fernet()
     if Fernet is None:
         return None
@@ -163,6 +181,8 @@ def _memory_key() -> bytes | None:
     existing = _read_local_key()
     if existing:
         return existing
+    if _something_encrypted():
+        return None
     new_key = Fernet.generate_key()
     try:
         _write_local_key(new_key)
@@ -207,8 +227,12 @@ def decrypt_bytes(blob: bytes) -> bytes | None:
     if Fernet is None or key is None:
         return None
     token = bytes(blob[len(_SENTINEL):])
-    try:
-        return Fernet(key).decrypt(token)
-    except Exception as e:  # InvalidToken + generic
-        print(f"[Secrets] decrypt failed: {type(e).__name__}: {e}")
-        return None
+    # A keychain that was locked once made this module create a second key in the
+    # local file. Whatever either key wrote must stay readable.
+    for candidate in dict.fromkeys(k for k in (key, _read_local_key()) if k):
+        try:
+            return Fernet(candidate).decrypt(token)
+        except Exception as e:  # InvalidToken + generic
+            error = e
+    print(f"[Secrets] decrypt failed: {type(error).__name__}: {error}")
+    return None

@@ -12,13 +12,6 @@ import platform
 from typing import Any
 
 
-def _trust() -> bool:
-    try:
-        from actions.browser_control import _trust_me
-        return _trust_me()
-    except Exception:
-        return False
-
 
 def email_manager(
     parameters:    dict | None = None,
@@ -94,19 +87,17 @@ def email_manager(
                 return _ap.mail_compose(to=to, subject=subject, body=body,
                                          cc=cc, send=True)
 
-            if _trust():
-                return _do_send()
             try:
                 from core import confirm as _confirm
             except Exception:
                 _confirm = None  # type: ignore
-            if _confirm is None or not _confirm.is_bound():
-                return _do_send()
+            if _confirm is None:
+                return "email send: I cannot ask for confirmation, so nothing was sent."
             return _confirm.request(
                 key=f"mail-send-{to}-{subject[:20]}",
                 title="Send email",
-                detail=(f"To: {to}\nSubject: {subject}\n\n"
-                        f"{body[:300]}" + ("…" if len(body) > 300 else "")),
+                detail=(f"To: {to}\n" + (f"Cc: {cc}\n" if cc else "")
+                        + f"Subject: {subject}\n\n{body}"),
                 run=_do_send,
             )
 
@@ -127,7 +118,7 @@ TOOL = {
         "'list' summarises recent messages (unread_only=true to filter); "
         "'read' pulls the full body of one id from that list; 'compose' "
         "opens a draft window for review; 'send' actually sends — this "
-        "goes through the HUD confirmation gate unless trust_me is on. "
+        "goes through the HUD confirmation gate. "
         "ALWAYS use 'list' first to get real ids before calling 'read'; "
         "never invent an id. For addresses, call contacts_manager to look "
         "up a name rather than guessing an address."

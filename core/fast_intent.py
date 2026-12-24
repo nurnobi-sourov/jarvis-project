@@ -624,6 +624,17 @@ def fast_plan(goal: str, tool_names: set[str] | None = None) -> list[dict] | Non
     g = (goal or "").strip()
     if not g or len(g) > 400:
         return None
+    try:  # Hardware questions and settings: read the machine, never the web
+        from core.pc.intent import parse as _pc_parse
+        _pc = _pc_parse(g)
+        if _pc and (tool_names is None or _pc[0] in tool_names):
+            return [{"id": 1, "verb": "check this computer" if _pc[0] == "pc_info"
+                     else "control this computer", "tool": _pc[0], "args": _pc[1],
+                     "deps": [], "timeout_s": None,
+                     "verify": {"kind": "result_not_empty"} if _pc[0] == "pc_info"
+                     else {"kind": "result_contains", "text": "Verified:"}}]
+    except Exception as _pc_err:
+        print(f"[FastIntent] pc intent note: {_pc_err}")
     try:  # 25-bag garble: Child AI/Jal.A/Advertisers -> trial ai
         from core.brain import repair_command, wants_two_profile_split
         g = repair_command(g)

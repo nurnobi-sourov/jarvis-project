@@ -100,6 +100,10 @@ class ActionRegistry:
         rec = self._actions.get(name)
         if rec is None or not rec.valid:
             return f"Action '{name}' is not available."
+        from core.confirm import hands_off
+        blocked = hands_off(name)
+        if blocked:
+            return blocked
         try:
             return _call_handler(rec.handler, parameters, ctx or {}) or "Done."
         except Exception as e:
@@ -121,6 +125,17 @@ def _call_handler(fn: Callable, parameters: dict, ctx: dict) -> str:
     return fn(parameters=parameters, **kwargs)
 
 
+def _upper_types(schema):
+    """JSON-Schema spells types in lower case, Gemini in upper case. Accept both:
+    seven tools were silently missing because of nothing but the spelling."""
+    if isinstance(schema, dict):
+        return {k: (v.upper() if k == "type" and isinstance(v, str) else _upper_types(v))
+                for k, v in schema.items()}
+    if isinstance(schema, list):
+        return [_upper_types(v) for v in schema]
+    return schema
+
+
 def _validate(module, filename: str) -> ActionRecord:
     """Returns an ActionRecord; .valid=False + .error set on any problem. Never raises."""
     tool = getattr(module, "TOOL", None)
@@ -138,12 +153,12 @@ def _validate(module, filename: str) -> ActionRecord:
         return ActionRecord(name=name, file=filename,
                             error="TOOL['description'] missing or empty.")
 
-    parameters = tool.get("parameters", _DEFAULT_PARAMS)
+    parameters = _upper_types(tool.get("parameters", _DEFAULT_PARAMS))
     if not isinstance(parameters, dict) or parameters.get("type") != "OBJECT":
         return ActionRecord(name=name, file=filename,
                             error="TOOL['parameters'] must be a dict with \"type\": \"OBJECT\".")
 
-    handler = tool.get("handler")
+    handler = tool.get("handler") or tool.get("run")       # both spellings are in use
     if not callable(handler):
         return ActionRecord(name=name, file=filename,
                             error="TOOL['handler'] missing or not callable.")

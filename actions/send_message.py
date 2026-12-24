@@ -9,7 +9,7 @@ try:
     pyautogui.FAILSAFE = True
     pyautogui.PAUSE    = 0.06
     _PYAUTOGUI = True
-except ImportError:
+except Exception:          # also: no display on this machine
     _PYAUTOGUI = False
 
 try:
@@ -290,6 +290,14 @@ def send_message(
     if not _PYAUTOGUI:
         return "PyAutoGUI is not installed — cannot control the desktop."
 
+    from core import confirm
+    return confirm.request(
+        key=f"message:{receiver}", title=f"Send a {platform} message to {receiver}",
+        detail=f"Text: {message_text}",
+        run=lambda: _send_now(platform, receiver, message_text, player))
+
+
+def _send_now(platform: str, receiver: str, message_text: str, player) -> str:
     preview = message_text[:50] + ("…" if len(message_text) > 50 else "")
     print(f"[SendMessage] 📨 {platform} → {receiver}: {preview}")
     if player:
@@ -317,7 +325,7 @@ TOOL = {
     "name": "send_message",
     "description": (
         "Sends a text message via WhatsApp, Telegram, or another messaging "
-        "platform. Write 'message_text' in the USER'S OWN LANGUAGE, exactly "
+        "platform. The user confirms it on screen first. Write 'message_text' in the USER'S OWN LANGUAGE, exactly "
         "what they asked to be said. If the result says the message was NOT "
         "sent, repeat that plainly along with the reason it gives — never "
         "tell the user a message was sent unless the result said it was."

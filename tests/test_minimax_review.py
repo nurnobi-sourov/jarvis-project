@@ -29,4 +29,4 @@ def test_router_strips_json_fences():
 
 def test_version_fresh():
     from core.version import JARVIS_VERSION
-    assert JARVIS_VERSION == "2026.12.23.9"
+    assert JARVIS_VERSION == "2026.12.24.1"

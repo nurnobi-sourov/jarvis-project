@@ -1,8 +1,10 @@
 import json
+import os
 import re
+import shutil
 import time
 from datetime import datetime
-from threading import Lock
+from threading import RLock
 from pathlib import Path
 import sys
 
@@ -19,7 +21,9 @@ MEMORY_PATH      = BASE_DIR / "memory" / "long_term.json"
 # conservative TTL so a keychain lockout doesn't cost the user their memory —
 # worst case they can copy it back to long_term.json by hand.
 BACKUP_PATH      = BASE_DIR / "memory" / "long_term.plaintext.bak"
-_lock            = Lock()
+# The last good copy, refreshed before every save.
+PREVIOUS_PATH    = BASE_DIR / "memory" / "long_term.previous.json"
+_lock            = RLock()
 MAX_VALUE_LENGTH = 500
 
 # ── Why there are two very different numbers here ────────────────────────────
@@ -43,8 +47,8 @@ MAX_VALUE_LENGTH = 500
 # Everything above the core stays on disk and is fetched on demand by the
 # recall_memory tool — see search_memory() and format_memory_for_prompt().
 MEMORY_MAX_CHARS  = 200_000
-PROMPT_CORE_CHARS = 1400
-PROMPT_INDEX_CHARS = 600
+PROMPT_CORE_CHARS = 3600
+PROMPT_INDEX_CHARS = 1000
 # Budget for the lessons block injected into every prompt. Closes the reflection
 # feedback loop: the daily reflection pass wrote `learned/<date>` entries but
 # nothing ever read them back — lessons were orphaned. 700 chars holds roughly
@@ -53,11 +57,11 @@ PROMPT_LESSONS_CHARS = 700
 PROMPT_LESSONS_MAX   = 12
 # Most entries any one category may contribute to the core block, so a person
 # with forty stored preferences still gets their sister into the prompt.
-PROMPT_MAX_PER_CATEGORY = 8
+PROMPT_MAX_PER_CATEGORY = 14
 # Recent session summaries + live conversation continuity. Previously session
 # summaries were written to disk but never injected into the prompt, so every
 # fresh session forgot what happened last time.
-PROMPT_SESSIONS_CHARS = 700
+PROMPT_SESSIONS_CHARS = 1500
 PROMPT_SESSIONS_MAX   = 5
 RECENT_CONTEXT_PATH   = BASE_DIR / "memory" / "recent_context.json"
 _RECENT_CONTEXT_MAX_TURNS = 30
@@ -95,35 +99,111 @@ def _decode_memory_bytes(blob: bytes) -> dict | None:
         return None
 
 
-def load_memory() -> dict:
+def _sibling(path: Path, name: str) -> Path:
+    """Tests and other profiles point MEMORY_PATH elsewhere; helpers follow it."""
+    return MEMORY_PATH.with_name(path.name if not name else name)
+
+
+def _read_store() -> tuple[dict | None, str]:
+    """(memory, problem). A file that exists but cannot be read is a problem,
+    never an empty memory: treating it as empty made the next save wipe it."""
     if not MEMORY_PATH.exists():
-        return _empty_memory()
-    with _lock:
+        previous = _sibling(PREVIOUS_PATH, "")
+        if not previous.exists():
+            return _empty_memory(), ""
+    problem = ""
+    for path in (MEMORY_PATH, _sibling(PREVIOUS_PATH, ""), BACKUP_PATH):
         try:
-            blob = MEMORY_PATH.read_bytes()
-            data = _decode_memory_bytes(blob)
-            if data is None and BACKUP_PATH.exists():
-                # Encrypted store is unreadable (keychain lockout, moved
-                # machine, wrong user). The plaintext backup kept from the
-                # migration moment is a lifeline — read it and let the next
-                # save re-encrypt under the current key.
-                try:
-                    data = json.loads(
-                        BACKUP_PATH.read_text(encoding="utf-8")
-                    )
-                    print("[Memory] ⚠️ encrypted load failed — restored from plaintext backup")
-                except Exception:
-                    data = None
-            if isinstance(data, dict):
-                base = _empty_memory()
-                for key in base:
-                    if key not in data:
-                        data[key] = {}
-                return data
-            return _empty_memory()
-        except Exception as e:
-            print(f"[Memory] ⚠️ Load error: {e}")
-            return _empty_memory()
+            data = _decode_memory_bytes(path.read_bytes()) if path.exists() else None
+        except OSError as e:
+            data, problem = None, str(e)
+        if isinstance(data, dict):
+            if path != MEMORY_PATH:
+                print(f"[Memory] ⚠️ main file unreadable, using {path.name}")
+            return {**_empty_memory(), **data}, ""
+    return None, problem or "the memory file cannot be decoded"
+
+
+def _locked() -> bool:
+    """The memory is there but its key cannot be reached right now. Saving
+    anything then would replace all of it with the little known in between."""
+    try:
+        from core import secrets as _secrets
+        blob = MEMORY_PATH.read_bytes()
+        return (_secrets.is_encrypted(blob) and _decode_memory_bytes(blob) is None
+                and not _secrets.keychain_reachable())
+    except (OSError, ImportError):
+        return False
+
+
+_waiting: list = []                  # changes to make once the memory opens again
+
+
+def _change(fn):
+    """Read, change and write as one step. `fn(memory)` returns whether anything
+    changed. While the memory is locked the change waits instead."""
+    with _lock:
+        if _locked():
+            _waiting.append(fn)
+            print("[Memory] ⚠️ memory key not reachable; change kept until it is")
+            if len(_waiting) == 1 and _trim_notifier:
+                _trim_notifier("SYS: Memory is locked (keychain). New facts are kept and "
+                               "saved as soon as it opens.")
+            return load_memory()
+        memory, _problem = _read_store()
+        memory = memory if memory is not None else _empty_memory()
+        changed = _recover(memory)
+        for waiting in _waiting:
+            changed = waiting(memory) or changed
+        changed = fn(memory) or changed
+        if changed:
+            save_memory(memory)
+        _waiting.clear()
+        return memory
+
+
+def _recover(memory: dict) -> bool:
+    """Bring back facts from copies that could not be read when they were set
+    aside. What is known now wins."""
+    changed = False
+    for path in sorted(MEMORY_PATH.parent.glob("long_term.unreadable-*.json")):
+        try:
+            old = _decode_memory_bytes(path.read_bytes())
+        except OSError:
+            continue
+        if old is None:
+            continue
+        for cat, items in old.items():
+            if isinstance(items, dict):
+                mine = memory.setdefault(cat, {})
+                for key, entry in items.items():
+                    if isinstance(mine, dict) and key not in mine:
+                        mine[key], changed = entry, True
+            elif cat == "sessions" and isinstance(items, list):
+                now = memory.get("sessions") or []
+                extra = [s for s in items if s not in now]
+                memory["sessions"], changed = (extra + now)[-_SESSION_MAX:], True
+        os.replace(path, path.with_name(path.name.replace("unreadable", "recovered")))
+    return changed
+
+
+def load_memory() -> dict:
+    with _lock:
+        data, problem = _read_store()
+    if data is None:
+        print(f"[Memory] ⚠️ Load error: {problem}")
+        return _empty_memory()
+    return data
+
+
+def _write_atomic(path: Path, blob: bytes) -> None:
+    """A crash or a full disk leaves the old file whole, not half a new one."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    with open(tmp, "wb") as f:
+        f.write(blob)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
 
 def _all_entries(memory: dict) -> list[tuple]:
     entries = []
@@ -259,9 +339,17 @@ def save_memory(memory: dict) -> None:
                         BACKUP_PATH.write_bytes(existing)
                 except Exception as e:
                     print(f"[Memory] ⚠️ backup snapshot failed: {e}")
-            MEMORY_PATH.write_bytes(ciphertext)
-        else:
-            MEMORY_PATH.write_bytes(plaintext)
+        if _locked():
+            print("[Memory] ⚠️ not saved: the memory key is not reachable")
+            return
+        if MEMORY_PATH.exists():
+            if _decode_memory_bytes(MEMORY_PATH.read_bytes()) is not None:
+                shutil.copy2(MEMORY_PATH, _sibling(PREVIOUS_PATH, ""))
+            else:
+                # Unreadable now does not mean worthless: keep it for recovery.
+                shutil.copy2(MEMORY_PATH, _sibling(
+                    MEMORY_PATH, f"long_term.unreadable-{int(time.time())}.json"))
+        _write_atomic(MEMORY_PATH, ciphertext if ciphertext is not None else plaintext)
 
 
 def _truncate_value(val: str) -> str:
@@ -277,13 +365,20 @@ def _normalize_for_dedup(val: str) -> str:
     return " ".join(str(val).strip().casefold().split())
 
 
+def _same_topic(a: str, b: str) -> bool:
+    """"color" and "favorite_color" are one fact; "home_city" and "office" are
+    two, even when both are Dhaka."""
+    a, b = set(str(a).lower().split("_")), set(str(b).lower().split("_"))
+    return a <= b or b <= a
+
+
 def _sibling_has_value(siblings: dict, normalized: str,
                        excluded_key: str | None = None) -> str | None:
     """Return the name of a sibling leaf already holding the same normalized
     value, or None. Used by _recursive_update to drop writes that would create
     a duplicate record under a different key within the same category."""
     for k, v in siblings.items():
-        if k == excluded_key:
+        if k == excluded_key or not _same_topic(k, excluded_key or k):
             continue
         if not isinstance(v, dict):
             continue
@@ -323,10 +418,14 @@ def _recursive_update(target: dict, updates: dict) -> bool:
             if dup is not None:
                 print(f"[Memory] ↷ duplicate skipped: {key}={new_val!r} already under {dup!r}")
                 continue
-            target[key] = {
-                "value":   new_val,
-                "updated": datetime.now().strftime("%Y-%m-%d"),
-            }
+            today = datetime.now().strftime("%Y-%m-%d")
+            entry = {"value": new_val, "updated": today}
+            if isinstance(existing, dict) and existing.get("value"):
+                # A changed fact keeps its past, so "where did I live before?"
+                # still has an answer.
+                entry["was"] = ([{"value": existing["value"], "until": today}]
+                                + list(existing.get("was") or []))[:5]
+            target[key] = entry
             changed = True
     return changed
 
@@ -334,11 +433,7 @@ def _recursive_update(target: dict, updates: dict) -> bool:
 def update_memory(memory_update: dict) -> dict:
     if not isinstance(memory_update, dict) or not memory_update:
         return load_memory()
-    memory = load_memory()
-    if _recursive_update(memory, memory_update):
-        save_memory(memory)
-        print(f"[Memory] 💾 Saved: {list(memory_update.keys())}")
-    return memory
+    return _change(lambda memory: _recursive_update(memory, memory_update))
 
 def _entry_value(entry) -> str:
     """Accept both the {'value': ..., 'updated': ...} shape and a bare string,
@@ -610,52 +705,60 @@ def _score(query_words: list[str], cat: str, key: str, value: str) -> int:
     return score
 
 
+def _all_facts(memory: dict) -> list[tuple[str, str, str]]:
+    rows = []
+    for cat, items in memory.items():
+        if not isinstance(items, dict):
+            continue                     # sessions are a list, handled below
+        for key, entry in items.items():
+            val = _entry_value(entry)
+            if val:
+                was = entry.get("was") if isinstance(entry, dict) else None
+                if was:
+                    val += " (before: " + "; ".join(
+                        f"{w.get('value')} until {w.get('until')}" for w in was[:3]) + ")"
+                rows.append((cat, key, val))
+    sessions = memory.get("sessions", [])
+    for n, sess in enumerate(sessions if isinstance(sessions, list) else []):
+        summary = str(sess.get("summary") or "").strip() if isinstance(sess, dict) else ""
+        if summary:
+            rows.append(("sessions", str(sess.get("date") or f"session_{n + 1}"), summary))
+    return rows
+
+
 def search_memory(query: str, limit: int = 8) -> str:
-    """Find stored facts matching `query`. Backs the recall_memory tool.
+    """Find stored facts and past conversation matching `query`. Backs the
+    recall_memory tool. Works across scripts and small spelling differences.
 
     An empty query is treated as "show me everything you know", capped - the
     model asks that when the user says "what do you remember about me?"."""
-    memory = load_memory()
-    words  = [w for w in re.split(r"[^\w]+", (query or "").lower()) if len(w) > 1]
-
-    rows: list[tuple[int, str, str, str]] = []
-    for cat, items in memory.items():
-        if not isinstance(items, dict):
-            continue                     # sessions are handled below (a list)
-        for key, entry in items.items():
-            val = _entry_value(entry)
-            if not val:
-                continue
-            s = _score(words, cat, key, val) if words else 1
-            if s > 0:
-                rows.append((s, cat, key, val))
-
-    # Session summaries are a list, not a dict — include them so questions
-    # like "what did we do last time?" can be answered by recall_memory too.
-    sessions = memory.get("sessions", [])
-    if isinstance(sessions, list):
-        for idx, sess in enumerate(sessions):
-            if not isinstance(sess, dict):
-                continue
-            summary = str(sess.get("summary") or "").strip()
-            if not summary:
-                continue
-            date = str(sess.get("date") or "").strip()
-            s = _score(words, "sessions", date, summary) if words else 1
-            if s > 0:
-                rows.append((s, "sessions", date or f"session_{idx + 1}", summary))
-
-    if not rows:
+    from memory import archive
+    facts = _all_facts(load_memory())
+    if not (query or "").strip():
+        rows = facts
+    else:
+        words = [w for w in re.split(r"[^\w]+", query.lower()) if len(w) > 1]
+        fuzzy = archive.rank(query, [f"{_pretty(k)} {_pretty(k)} {c} {v}" for c, k, v in facts])
+        scored = [(_score(words, c, k, v) + fuzzy.get(i, 0.0), (c, k, v))
+                  for i, (c, k, v) in enumerate(facts)]
+        rows = [r for s, r in sorted(scored, key=lambda t: (-t[0], t[1][1])) if s > 0]
+    limit = max(1, limit)
+    lines = [f"{cat}/{_pretty(key)}: {val}" for cat, key, val in rows[:limit]]
+    talk = archive.search(query, 5) if (query or "").strip() else []
+    if not lines and not talk:
         return (f"Nothing stored about '{query}'." if query
                 else "I have not stored anything about this person yet.")
-
-    rows.sort(key=lambda r: (-r[0], r[2]))
-    lines = [f"{cat}/{_pretty(key)}: {val}" for _s, cat, key, val in rows[:max(1, limit)]]
-    head  = (f"Stored facts matching '{query}':" if query
-             else "Everything currently stored:")
-    more  = (f"\n(+{len(rows) - len(lines)} more — search with a narrower keyword)"
-             if len(rows) > len(lines) else "")
-    return head + "\n" + "\n".join(lines) + more
+    out = []
+    if lines:
+        out.append(f"Stored facts matching '{query}':" if query
+                   else "Everything currently stored:")
+        out += lines
+        if len(rows) > limit:
+            out.append(f"(+{len(rows) - limit} more — search with a narrower keyword)")
+    if talk:
+        out.append("From past conversations:")
+        out += [f"{t['when']} {t['who']}: {t['text'][:260]}" for t in talk]
+    return "\n".join(out)
 
 
 def all_entries_for_ui() -> list[dict]:
@@ -688,22 +791,72 @@ def remember(key: str, value: str, category: str = "notes") -> str:
 
 
 def forget(key: str, category: str = "notes") -> str:
-    memory = load_memory()
-    cat    = memory.get(category, {})
-    if key in cat:
-        del cat[key]
-        memory[category] = cat
-        save_memory(memory)
-        return f"Forgotten: {category}/{key}"
-    return f"Not found: {category}/{key}"
+    try:                             # or meaning-based recall would bring it back
+        from core import vectors
+        vectors.remove("memory", f"{category}/{key}")
+    except Exception:
+        pass
+    gone = []
+
+    def drop(memory: dict) -> bool:
+        cat = memory.get(category)
+        if isinstance(cat, dict) and key in cat:
+            del cat[key]
+            gone.append(key)
+            return True
+        return False
+    _change(drop)
+    if _locked():
+        return f"Not yet forgotten: {category}/{key}; the memory is locked right now"
+    return f"Forgotten: {category}/{key}" if gone else f"Not found: {category}/{key}"
 
 
 forget_memory = forget
 
 
+def forget_words(query: str) -> tuple[int, bool]:
+    """Erase every fact, session summary and recent turn that holds these words.
+    (how many, whether the store could be changed at all)."""
+    from memory.archive import names
+    hit, gone = names(query), []
+
+    def drop(memory: dict) -> bool:
+        gone.clear()
+        for cat, items in memory.items():
+            if isinstance(items, dict):
+                for key in [k for k, v in items.items()
+                            if hit.search(json.dumps(v, ensure_ascii=False))
+                            or hit.search(str(k).replace("_", " "))]:
+                    del items[key]
+                    gone.append((cat, key))
+            elif isinstance(items, list):
+                left = [s for s in items if not hit.search(json.dumps(s, ensure_ascii=False))]
+                gone.extend((cat, "") for _ in range(len(items) - len(left)))
+                items[:] = left
+        return bool(gone)
+    with _lock:
+        if _locked():
+            return 0, False
+        _change(drop)
+        turns = load_recent_turns()
+        left = [t for t in turns if not hit.search(t["text"])]
+        if len(left) != len(turns):
+            _write_private_json(RECENT_CONTEXT_PATH, {"turns": left, "updated_at": time.time()})
+        if gone:                     # the older copy still holds what was erased
+            _sibling(PREVIOUS_PATH, "").unlink(missing_ok=True)
+    try:                             # or meaning-based recall would bring it back
+        from core import vectors
+        for cat, key in gone:
+            if key:
+                vectors.remove("memory", f"{cat}/{key}")
+    except Exception as e:
+        print(f"[Memory] ⚠️ vector note: {e}")
+    return len(gone), True
+
+
 # ── Session memory ─────────────────────────────────────────────────────────────
 
-_SESSION_MAX = 6   # keep a handful of recent session summaries for continuity
+_SESSION_MAX = 90   # the prompt shows the last few; recall searches all of them
 
 
 def save_session_summary(summary: str, language: str = "") -> None:
@@ -711,22 +864,19 @@ def save_session_summary(summary: str, language: str = "") -> None:
     summary = (summary or "").strip()
     if not summary:
         return
-    memory   = load_memory()
-    sessions = memory.get("sessions", [])
-    if not isinstance(sessions, list):
-        sessions = []
     entry: dict = {
         "date":    datetime.now().strftime("%Y-%m-%d"),
         "summary": summary[:500],
     }
     if language:
         entry["language"] = language
-    sessions.append(entry)
-    memory["sessions"] = sessions[-_SESSION_MAX:]
-    # Reuse save_memory so this path gets encryption, trimming, and the
-    # backup snapshot for free. Previously this wrote raw JSON straight to
-    # disk and would have shipped plaintext even on encrypted deployments.
-    save_memory(memory)
+
+    def add(memory: dict) -> bool:
+        sessions = memory.get("sessions")
+        memory["sessions"] = ((sessions if isinstance(sessions, list) else [])
+                              + [entry])[-_SESSION_MAX:]
+        return True
+    _change(add)
     print(f"[Memory] 📝 Session saved ({entry['date']}): {summary[:60]}…")
 
 
@@ -738,14 +888,17 @@ def pop_last_session() -> dict | None:
     if not MEMORY_PATH.exists():
         return None
     try:
-        memory   = load_memory()
-        sessions = memory.get("sessions", [])
-        if not isinstance(sessions, list) or not sessions:
+        taken = []
+
+        def pop(memory: dict) -> bool:
+            sessions = memory.get("sessions")
+            if isinstance(sessions, list) and sessions:
+                taken.append(sessions.pop())
+            return bool(taken)
+        if _locked():
             return None
-        entry = sessions.pop()          # remove the last entry
-        memory["sessions"] = sessions
-        save_memory(memory)
-        return entry
+        _change(pop)
+        return taken[-1] if taken else None
     except Exception as e:
         print(f"[Memory] ⚠️ pop_last_session error: {e}")
         return None
@@ -791,7 +944,9 @@ def _write_private_json(path: Path, data: dict) -> None:
                 ciphertext = _secrets.encrypt_bytes(plaintext)
         except Exception:
             ciphertext = None
-        path.write_bytes(ciphertext if ciphertext is not None else plaintext)
+        if ciphertext is None and path.exists() and path.read_bytes().startswith(b"@fernet:"):
+            return                   # locked: never put readable text over a sealed file
+        _write_atomic(path, ciphertext if ciphertext is not None else plaintext)
     except Exception as e:
         print(f"[Memory] ⚠️ Recent context save failed: {e}")
 
@@ -825,6 +980,11 @@ def append_recent_turn(role: str, text: str) -> None:
     if not text:
         return
     text = text[:_RECENT_CONTEXT_TURN_CHARS]
+    with _lock:
+        _append_turn(role, text)
+
+
+def _append_turn(role: str, text: str) -> None:
     turns = load_recent_turns()
     now = time.time()
     # Typed commands can also arrive back via input transcription; don't store
@@ -838,12 +998,15 @@ def append_recent_turn(role: str, text: str) -> None:
         if last_text == text and (now - last_ts) < 8.0:
             return
     turns.append({"role": role, "text": text, "ts": now})
-    turns = turns[-_RECENT_CONTEXT_MAX_TURNS:]
-    with _lock:
-        _write_private_json(RECENT_CONTEXT_PATH, {
-            "turns": turns,
-            "updated_at": now,
-        })
+    try:                             # the tail is short; the archive keeps it all
+        from memory import archive
+        archive.append(role, text, now)
+    except Exception as e:
+        print(f"[Memory] ⚠️ archive note: {e}")
+    _write_private_json(RECENT_CONTEXT_PATH, {
+        "turns": turns[-_RECENT_CONTEXT_MAX_TURNS:],
+        "updated_at": now,
+    })
 
 
 def format_recent_context_for_prompt(turns: list[dict] | None = None,

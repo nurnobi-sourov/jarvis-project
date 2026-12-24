@@ -26,6 +26,7 @@ else:
 # An explicit setting from the user is left alone.
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
 
+from core.agent_cursor import AGENT_ONLY
 from PyQt6.QtCore import (
     QEasingCurve, QLineF, QMimeData, QObject, QParallelAnimationGroup, QPointF,
     QPoint, QPropertyAnimation, QRect, QRectF, QSize, QSizeF, Qt, QTimer,
@@ -50,6 +51,7 @@ except Exception as _e:            # noqa: BLE001 - reported, never fatal
     print(f"[Video] playback unavailable ({_e}) — the HUD will not show video.")
 
 from PyQt6.QtWidgets import (
+    QPlainTextEdit,
     QApplication, QComboBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QPushButton, QScrollArea, QSizePolicy, QSplitter,
@@ -160,6 +162,7 @@ class _AgentCursorOverlay(QWidget):
         self._click_through_warning_logged = False
         self._agent_active = False
         self._small_mode = False  # click-through failed: badge-sized window
+        self._detached = False    # working apart from the user's own pointer
         self._follow_ticks = 0
 
         self._move_sig.connect(self._animate_to)
@@ -211,6 +214,7 @@ class _AgentCursorOverlay(QWidget):
             self._follow_timer.start()
         else:
             self._follow_timer.stop()
+            self._detached = False
             if self.isVisible():
                 # Linger so the user sees where the action ended and the
                 # badge survives short gaps between chained tool calls.
@@ -238,6 +242,8 @@ class _AgentCursorOverlay(QWidget):
             return
         if self._frame_timer.isActive():
             return  # an explicit move_to() animation owns the position
+        if self._detached:
+            return  # second-cursor mode: the user's pointer is not ours to chase
         os_pos = QCursor.pos()
         pos = QPointF(os_pos.x() - self._desktop.x(),
                       os_pos.y() - self._desktop.y())
@@ -341,6 +347,11 @@ class _AgentCursorOverlay(QWidget):
 
     def _animate_to(self, x: float, y: float, duration: float,
                     start: tuple[float, float] | None) -> None:
+        # Remembered until the activity ends: the move signal arrives on the Qt
+        # thread, possibly after the action that sent it has already finished.
+        self._detached = self._detached or start == AGENT_ONLY
+        if start == AGENT_ONLY:
+            start = None
         was_visible = self.isVisible()
         if not was_visible:
             # Keep the user's own cursor visible: the JARVIS cursor is a
@@ -367,7 +378,7 @@ class _AgentCursorOverlay(QWidget):
         try:
             from core import display_pin as _dp
             _pin = _dp.pinned_screen()
-            if _pin is not None:
+            if _pin is not None and not self._detached:
                 x, y = _dp.clamp_point_to_screen(_pin, x, y)
         except Exception:
             pass
@@ -3187,18 +3198,29 @@ class ConfirmBanner(_HudOverlay):
         hdr.setStyleSheet(f"color: {C.ACC}; background: transparent;")
         lay.addWidget(hdr)
 
-        ttl = QLabel(title)
+        # Plain text and never cut: what is approved has to be exactly what is
+        # read. Markup in a command could otherwise hide the rest of it.
+        ttl = QLabel()
+        ttl.setTextFormat(Qt.TextFormat.PlainText)
+        ttl.setText(title)
         ttl.setWordWrap(True)
         ttl.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
         ttl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
         lay.addWidget(ttl)
 
         if detail:
-            dtl = QLabel(detail)
-            dtl.setWordWrap(True)
-            dtl.setFont(QFont("Courier New", 8))
-            dtl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
+            dtl = QPlainTextEdit(detail)
+            dtl.setReadOnly(True)
+            dtl.setFont(QFont("Courier New", 9))
+            dtl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent; border: none;")
+            lines = sum(1 + len(ln) // 52 for ln in detail.splitlines()) or 1
+            dtl.setFixedHeight(min(260, 14 + 15 * lines))
             lay.addWidget(dtl)
+            if lines > 16:
+                more = QLabel("▾  scroll to read all of it before you confirm")
+                more.setFont(QFont("Courier New", 8))
+                more.setStyleSheet(f"color: {C.ACC}; background: transparent;")
+                lay.addWidget(more)
 
         row = QHBoxLayout(); row.setSpacing(8)
 
@@ -8992,7 +9014,7 @@ class JarvisUI:
     def show_confirm(self, title: str, detail: str) -> None:
         """Thread-safe: raise the irreversible-action gate. Called from action
         handlers running in executor threads, so it goes through a signal."""
-        self._win._confirm_sig.emit(str(title)[:120], str(detail)[:300])
+        self._win._confirm_sig.emit(str(title), str(detail))
 
     def hide_confirm(self) -> None:
         """Thread-safe: take the gate down."""

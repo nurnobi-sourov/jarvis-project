@@ -119,6 +119,14 @@ def _tool_entry(parameters: dict, **_kw: Any) -> str:
     url = parameters.get("url")
     if not url:
         return "Parameter `url` is required."
+    # A file dropped into a startup folder is a program that runs at next login.
+    where = parameters.get("dst_dir")
+    if where:
+        home, dest = Path.home(), Path(str(where)).expanduser().resolve()
+        if not any(d in (dest, *dest.parents) for d in (
+                home / "Downloads", home / "Desktop", home / "Documents", home / "Pictures",
+                home / "Movies", home / "Videos", home / "Music", home / "JarvisWork")):
+            return "Refused: downloads go to Downloads, Desktop, Documents or a media folder."
     try:
         info = download(
             url,

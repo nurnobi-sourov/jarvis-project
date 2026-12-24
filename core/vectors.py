@@ -141,6 +141,10 @@ def add(source: str, text: str, source_id: str | None = None) -> int:
     blob = _pack(vec) if vec and len(vec) == _EMBED_DIM else None
     dim  = len(vec) if vec else None
     with _LOCK:
+        if source_id is not None and source == "memory":
+            # One row per fact: an old value must not outrank its correction.
+            _DB.execute("DELETE FROM vectors WHERE source = ? AND source_id = ?",
+                        (source, source_id))
         cur = _DB.execute(
             "INSERT INTO vectors(source, source_id, text, vec, dim, created_at) "
             "VALUES(?, ?, ?, ?, ?, ?)",
@@ -194,6 +198,16 @@ def search(query: str, top_k: int = 5,
     for score, d, kind in scored[:top_k]:
         out.append({**d, "score": round(float(score), 4), "kind": kind})
     return out
+
+
+def remove(source: str, source_id: str) -> int:
+    if _DB is None:
+        return 0
+    with _LOCK:
+        cur = _DB.execute("DELETE FROM vectors WHERE source = ? AND source_id = ?",
+                          (source, source_id))
+        _DB.commit()
+        return cur.rowcount
 
 
 def count() -> int:

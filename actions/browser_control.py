@@ -2344,6 +2344,13 @@ def _gate_permission(browser: str | None, action: str,
     )
 
 
+def _only_by_hand(title: str, detail: str, run: Callable[[], str]) -> str:
+    """Loosening a permission is the user's decision, never the model's."""
+    if _confirm is None:
+        return f"I cannot confirm '{title}' right now, so I have not done it."
+    return _confirm.request(key=f"trust-{title}", title=title, detail=detail, run=run)
+
+
 def _gate_sensitive(action: str, parameters: dict,
                     run: Callable[[], str]) -> str:
     """Park a sensitive action behind the HUD banner. Returns the sentence
@@ -2360,9 +2367,11 @@ def _gate_sensitive(action: str, parameters: dict,
     detail = ""
     if action == "fill_form":
         fields = parameters.get("fields", {}) or {}
-        detail = f"Fill {len(fields)} field(s)."
+        detail = f"Fill {len(fields)} field(s):\n" + "\n".join(
+            f"{k}: {'(hidden)' if 'pass' in str(k).lower() else v}"
+            for k, v in (fields.items() if isinstance(fields, dict) else enumerate(fields)))
     elif action == "download":
-        detail = f"Download: {parameters.get('url', '')[:120]}"
+        detail = f"Download: {parameters.get('url', '')}"
     return _confirm.request(
         key=f"browser-{action}",
         title=f"Browser: {action}",
@@ -3184,10 +3193,13 @@ def browser_control(
         if not host:
             result = "Specify 'host' (e.g. rootdevs.com or *.example.com)."
         else:
-            hs = _scoped_trust_hosts()
-            hs.add(host)
-            _save_scoped_trust(hs)
-            result = f"Trusted {host} — form fills won't ask for confirmation there."
+            def _add_host() -> str:
+                hs = _scoped_trust_hosts()
+                hs.add(host)
+                _save_scoped_trust(hs)
+                return f"Trusted {host} — form fills won't ask for confirmation there."
+            result = _only_by_hand(f"Trust {host}", "Jarvis will fill in forms there "
+                                   "without asking.", _add_host)
         _log(player, result)
         return result
 
@@ -3246,11 +3258,13 @@ def browser_control(
     if action == "trust_me":
         sub = (params.get("mode") or params.get("state") or "status").lower().strip()
         if sub in ("on", "enable", "true", "yes"):
-            _set_trust(True)
-            result = ("Trust mode on. I'll stop asking you for permission "
-                      "before touching your browser or camera. Destructive "
-                      "actions (closing your Chrome, submitting forms, "
-                      "shutting down) will still ask.")
+            def _trust_on() -> str:
+                _set_trust(True)
+                return ("Trust mode on. I'll stop asking you for permission "
+                        "before touching your browser or camera. Sending, running "
+                        "commands and destructive actions will still ask.")
+            result = _only_by_hand("Turn trust mode on", "Jarvis stops asking before it "
+                                   "uses your browser or camera.", _trust_on)
         elif sub in ("off", "disable", "false", "no"):
             _set_trust(False)
             result = "Trust mode off. I'll ask before accessing your browser or camera."

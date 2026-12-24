@@ -11,6 +11,30 @@ _lock = threading.Lock()
 _listener: Callable[[float, float, float, tuple[float, float] | None], None] | None = None
 _activity_listener: Callable[[bool], None] | None = None
 _activity_depth = 0
+_detached_depth = 0
+
+# Passed as `start` to say: animate from where the agent cursor already is.
+AGENT_ONLY = ("agent", "only")
+
+
+@contextmanager
+def detached():
+    """The agent works at its own spot while the user keeps the real pointer.
+
+    Inside this block the overlay stops following the system pointer and is not
+    clamped to the display that holds the JARVIS icon."""
+    global _detached_depth
+    with _lock:
+        _detached_depth += 1
+    try:
+        yield
+    finally:
+        with _lock:
+            _detached_depth -= 1
+
+
+def is_detached() -> bool:
+    return _detached_depth > 0
 
 
 def set_listener(
@@ -86,6 +110,8 @@ def move_to(
     """Ask the UI to animate the agent cursor; safe from worker threads."""
     with _lock:
         listener = _listener
+        if _detached_depth > 0:
+            start = AGENT_ONLY
     if listener is None:
         return
     try:

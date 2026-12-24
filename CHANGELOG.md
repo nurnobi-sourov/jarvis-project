@@ -6,6 +6,53 @@ The version shows in the window title, header, footer and the
 startup panel line `SYS: JARVIS v<version> (...)`, so a pull can be
 verified before testing. Never reuse a version for a different build.
 
+## v2026.12.24.1 — Whole-computer control, phone control, a problem solver, lasting memory
+- **Computer** (`core/pc/`, tools `pc_info`, `pc_control`): Jarvis reads the real
+  displays, phones, keyboards, mice, USB, Bluetooth, sound, disks, windows and apps on
+  macOS, Windows and Linux. A read that fails is reported as unknown, never as zero.
+  Changes are read back; only a confirmed change says "Verified".
+- **Second cursor** (`pc_operator`): does whole jobs inside desktop apps through their
+  accessibility controls while the owner keeps the pointer. A separate model call checks
+  the end result; verified jobs are learned and replayed without a model.
+- **Phone** (`phone`): any job in any Android app, in any language, on a hidden second
+  screen while the owner uses the phone (Android 14+). Also notifications, SMS, calls,
+  contacts, WhatsApp, settings, files, alarms, pairing over Wi-Fi.
+- **Solver** (`solve`, `core/solver.py`): understands, plans, searches, reads pages,
+  writes and runs code, uses every other tool, keeps failures in view, changes route,
+  proves the result and learns. Its code runs in `core/sandbox.py`: it sees and writes only
+  its work folder; the owner's documents only on request, and never with the internet.
+  (macOS and Linux; on Windows every piece of code waits for the on-screen yes.)
+- **Memory**: every conversation turn is kept, encrypted, and searchable across Bengali
+  and Latin spelling (`memory/archive.py`); lasting facts are filed on their own
+  (`memory/learn.py`); new tool `memory`. Fixed: an unreadable memory file was treated as
+  empty and then overwritten; saves were not atomic; a briefly locked keychain created a
+  second key that locked out old memory; two facts with one value lost one of them; old
+  values outlived their corrections in meaning-based recall.
+- The system prompt told the model that anything without a tool was out of reach and that
+  unsaved talk was gone. It now has to try `solve` and search memory first.
+- Seven bundled tools (download, file_dedupe, file_watcher, habit, net_monitor,
+  pdf_generate, productivity_report) were silently missing: the loader now accepts how
+  they spell their schema types and handler. Downloads stay in the usual user folders.
+- Finding things by description now looks at every display, not only the main one.
+- Models' JSON with raw line breaks, stray backslashes or trailing talk is read instead of
+  thrown away.
+- **The on-screen yes** (`core/confirm.py`, `ui.py`), after an independent security review:
+  the whole text is shown, as plain text; one question at a time; a click within 0.7 s of it
+  appearing does not count; nothing Jarvis controls may click or type while it is up; a yes
+  covers one step on the screen that was shown and is void when that screen changed; how the
+  approved action ended is now told, also when it failed.
+- **Changed behaviour:** `send_message` now asks on screen before sending. Trust mode can
+  only be switched on by hand and no longer covers shell commands, Python and sending mail;
+  it still covers browser and camera, as its own text always said. File commands cannot read
+  keys and hidden files, and changing Jarvis's own folder or hidden files needs a yes.
+- After the solver has seen the owner's data, anything new that goes online shows where it
+  goes and waits for a yes. Unknown tools (plugins, MCP) always ask there.
+- A phone linked by cable and Wi-Fi at once was counted as two phones.
+- A job still running or waiting for a yes was judged as failed and could be started twice.
+- `memory forget` also clears recent turns, summaries and the previous copy, matches whole
+  words, and says so when the memory is locked. A locked keychain no longer lets a save
+  replace the memory; the change waits until it opens.
+
 ## v2026.12.23.9 — Muse review of Minimax branch, critical fixes, merged to development
 - Reviewed minimax-test@2e1b52e (20 files). Real wins kept: tri-state profile
   verification (unreadable != match), verify_profile tool, router wired into

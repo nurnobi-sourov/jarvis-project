@@ -607,6 +607,8 @@ def _values_match(want: str, got: str) -> bool:
 def _type_dom_idx(browser: str, idx: int, text: str,
                   clear: bool = True, press_enter: bool = False) -> str:
     """Highlight, glide mouse, focus input #idx, clear, and paste/type React-safely."""
+    from core import confirm
+    confirm.wait_clear()          # never click while the user is being asked
     # Currency guard (22-bag budget bug): if the amount carries $/USD but the
     # field's surrounding UI is BDT (or vice versa), convert BEFORE typing.
     try:

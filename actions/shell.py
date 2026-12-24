@@ -7,9 +7,8 @@ bounded: a hard timeout, a sane working directory, stdout + stderr captured
 and truncated, no stdin, no shell metacharacters when `args` is a list.
 
 Confirmation: the first time a session runs `shell` the HUD gate asks for
-permission (unless trust_me is on). Destructive patterns always re-ask — the
-allowlist of force-refused commands catches the most dangerous ones even
-with trust mode on.
+permission. Destructive patterns always re-ask — the
+list of force-refused commands stops the most dangerous ones altogether.
 """
 from __future__ import annotations
 
@@ -41,14 +40,6 @@ def _refuse(cmd: str) -> str | None:
         if p in low:
             return f"shell refused: pattern {p!r} would damage the system."
     return None
-
-
-def _trust() -> bool:
-    try:
-        from actions.browser_control import _trust_me
-        return _trust_me()
-    except Exception:
-        return False
 
 
 def shell(
@@ -89,18 +80,18 @@ def shell(
     else:
         cwd_p = Path.cwd()
 
-    # Permission gate (unless trust_me).
+    # Permission gate. Trust mode is about browser and camera and does not cover it.
     try:
         from core import confirm as _confirm
     except Exception:
         _confirm = None  # type: ignore
-    if not _trust() and _confirm is not None and _confirm.is_bound():
+    if _confirm is not None and _confirm.is_bound():
         def _run_confirmed() -> str:
             return _run_cmd(argv, cmd_str, cwd_p, timeout)
         return _confirm.request(
             key=f"shell:{cmd_str[:40]}",
             title="Run a shell command",
-            detail=(f"cwd: {cwd_p}\n{cmd_str[:200]}"),
+            detail=(f"cwd: {cwd_p}\n{cmd_str}"),
             run=_run_confirmed,
         )
     return _run_cmd(argv, cmd_str, cwd_p, timeout)
@@ -115,22 +106,24 @@ def _run_cmd(argv: list[str] | None, cmd_str: str,
                 text=True, timeout=timeout, start_new_session=True,
             )
         else:
+            interpreter = (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]
+                           if os.name == "nt" else ["/bin/sh", "-c"])
             proc = subprocess.run(
-                ["/bin/sh", "-c", cmd_str], cwd=str(cwd),
+                [*interpreter, cmd_str], cwd=str(cwd),
                 capture_output=True, text=True,
                 timeout=timeout, start_new_session=True,
             )
     except subprocess.TimeoutExpired as e:
         out = (e.stdout or "")[:_OUT_CAP]
         err = (e.stderr or "")[:_OUT_CAP]
-        return (f"shell TIMEOUT after {timeout:.0f}s: {cmd_str[:200]}\n"
+        return (f"shell TIMEOUT after {timeout:.0f}s: {cmd_str}\n"
                 f"--- stdout ---\n{out}\n--- stderr ---\n{err}")
     except FileNotFoundError as e:
         return f"shell: {e}"
     out = (proc.stdout or "")[:_OUT_CAP]
     err = (proc.stderr or "")[:_OUT_CAP]
     rc  = proc.returncode
-    head = f"shell exit={rc} cwd={cwd} cmd={cmd_str[:200]}"
+    head = f"shell exit={rc} cwd={cwd} cmd={cmd_str}"
     return f"{head}\n--- stdout ---\n{out}\n--- stderr ---\n{err}"
 
 

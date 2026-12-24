@@ -11,6 +11,8 @@
 # Everything in config/ is local (API keys, TLS certs, memory key, saved
 # credentials, user settings) except the files listed here.
 config/*
+# Covered by the line above; named so nobody loosens it by accident.
+config/api_keys.json
 !config/__init__.py
 !config/jarvis.ico
 !config/*.example.json

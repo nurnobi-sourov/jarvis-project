@@ -567,6 +567,20 @@ def text(contents, tier: str = FAST, config=None,
     return (getattr(resp, "text", None) or "").strip() or default
 
 
+def loads_loose(raw: str):
+    """JSON as models really write it: raw line breaks inside strings, and
+    backslashes that belong to code or to Bengali text and escape nothing."""
+    try:
+        return json.loads(raw, strict=False)
+    except json.JSONDecodeError as e:
+        if e.msg == "Extra data":            # a whole object, then more talk
+            return json.loads(raw[:e.pos], strict=False)
+        import re
+        fixed = re.sub(r'\\(?:(["\\/bfnrt]|u[0-9a-fA-F]{4})|)',
+                       lambda m: m.group(0) if m.group(1) else "\\\\", raw)
+        return json.loads(fixed, strict=False)
+
+
 def as_json(contents, tier: str = FAST, config=None,
             timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default=None):
     """`text`, parsed as JSON, tolerating the fences and prose a model wraps it
@@ -579,7 +593,7 @@ def as_json(contents, tier: str = FAST, config=None,
     elif "[" in raw and "]" in raw:
         raw = raw[raw.find("["): raw.rfind("]") + 1]
     try:
-        return json.loads(raw)
+        return loads_loose(raw)
     except Exception as e:
         print(f"[Gemini] reply was not JSON: {e}")
         return default

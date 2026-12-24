@@ -39,14 +39,6 @@ def _refuse(code: str) -> str | None:
     return None
 
 
-def _trust() -> bool:
-    try:
-        from actions.browser_control import _trust_me
-        return _trust_me()
-    except Exception:
-        return False
-
-
 def python_exec(
     parameters:    dict | None = None,
     response: Any = None,
@@ -68,19 +60,18 @@ def python_exec(
         timeout = _DEFAULT_TIMEOUT
     timeout = max(1.0, min(_MAX_TIMEOUT, timeout))
 
-    # Permission gate (unless trust_me).
+    # Permission gate. Trust mode is about browser and camera and does not cover it.
     try:
         from core import confirm as _confirm
     except Exception:
         _confirm = None  # type: ignore
-    if not _trust() and _confirm is not None and _confirm.is_bound():
+    if _confirm is not None and _confirm.is_bound():
         def _run_confirmed() -> str:
             return _run(code, timeout)
-        preview = code if len(code) < 240 else code[:240] + "…"
         return _confirm.request(
             key=f"python:{hash(code) & 0xffff}",
             title="Run a Python snippet",
-            detail=preview,
+            detail=code,
             run=_run_confirmed,
         )
     return _run(code, timeout)

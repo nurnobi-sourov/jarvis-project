@@ -253,8 +253,11 @@ def is_accessibility_trusted() -> bool | None:
     if platform.system() != "Darwin":
         return None
     try:
-        from ApplicationServices import AXIsProcessTrusted
-        return bool(AXIsProcessTrusted())
+        import ctypes
+        lib = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework"
+                          "/ApplicationServices")
+        lib.AXIsProcessTrusted.restype = ctypes.c_bool
+        return bool(lib.AXIsProcessTrusted())
     except Exception:
         return None
 
@@ -494,6 +497,29 @@ def _focus_window(title: str) -> str:
 
     return f"focus_window: unknown OS '{os_name}'"
 
+def _each_screen():
+    """(left, top, width, height, image) per monitor, the main one first, sized in
+    the same points the pointer uses."""
+    try:
+        import mss
+        from PIL import Image
+        with mss.mss() as grab:
+            screens = sorted(grab.monitors[1:], key=lambda m: (m["left"], m["top"]) != (0, 0))
+            for m in screens:
+                raw = grab.grab(m)
+                img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+                if img.size != (m["width"], m["height"]):
+                    img = img.resize((m["width"], m["height"]))
+                yield m["left"], m["top"], m["width"], m["height"], img
+        return
+    except ImportError:
+        pass
+    _require_pyautogui()
+    w, h = pyautogui.size()
+    img = pyautogui.screenshot()
+    yield 0, 0, w, h, img if img.size == (w, h) else img.resize((w, h))
+
+
 def _screen_find(description: str) -> tuple[int, int] | None:
     api_key = _get_api_key()
     if not api_key:
@@ -504,44 +530,31 @@ def _screen_find(description: str) -> tuple[int, int] | None:
         from google import genai
         from google.genai import types as gtypes
 
-        _require_pyautogui()
-        w, h  = pyautogui.size()
-        img   = pyautogui.screenshot()
-        if img.size != (w, h):
-            img = img.resize((w, h))
-        buf   = io.BytesIO()
-        img.save(buf, format="PNG")
-        image_bytes = buf.getvalue()
-
-        prompt = (
-            f"Locate the UI element described as: '{description}' in this screenshot. "
-            "Return ONLY its bounding box in normalized 0-1000 coordinates as: "
-            "[ymin, xmin, ymax, xmax] (integers 0 to 1000). "
-            "If the element is not clearly visible, reply: NOT_FOUND"
-        )
-
         from core import gemini
-        response = gemini.call(
-            [gtypes.Part.from_bytes(data=image_bytes, mime_type="image/png"), prompt],
-            tier=gemini.FAST, timeout_ms=20_000,
-        )
-        if response is None:
-            return None
 
-        text = (response.text or "").strip()
-        if "NOT_FOUND" in text.upper():
-            return None
-
-        box = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", text)
-        if box:
+        for left, top, w, h, img in _each_screen():
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            prompt = (
+                f"Locate the UI element described as: '{description}' in this screenshot. "
+                "Return ONLY its bounding box in normalized 0-1000 coordinates as: "
+                "[ymin, xmin, ymax, xmax] (integers 0 to 1000). "
+                "If the element is not clearly visible, reply: NOT_FOUND"
+            )
+            response = gemini.call(
+                [gtypes.Part.from_bytes(data=buf.getvalue(), mime_type="image/png"), prompt],
+                tier=gemini.FAST, timeout_ms=20_000,
+            )
+            if response is None:
+                return None
+            text = (response.text or "").strip()
+            box = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", text)
+            if "NOT_FOUND" in text.upper() or not box:
+                continue
             ymin, xmin, ymax, xmax = (int(box.group(i)) for i in range(1, 5))
             cx = int(((xmin + xmax) / 2.0) * w / 1000.0)
             cy = int(((ymin + ymax) / 2.0) * h / 1000.0)
-            return max(1, min(w - 2, cx)), max(1, min(h - 2, cy))
-
-        match = re.search(r"(\d+)\s*,\s*(\d+)", text)
-        if match:
-            return int(match.group(1)), int(match.group(2))
+            return (left + max(1, min(w - 2, cx)), top + max(1, min(h - 2, cy)))
 
     except Exception as e:
         print(f"[ComputerControl] ⚠️ screen_find failed: {e}")

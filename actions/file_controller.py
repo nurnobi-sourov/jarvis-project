@@ -105,6 +105,40 @@ def _is_safe_path(target: Path) -> bool:
     except Exception:
         return False
 
+def _protected(action: str, paths: list[Path], detail: str, run) -> str:
+    """Hidden files, the system library and Jarvis's own folder hold keys and
+    startup files: a changed one would undo every other safeguard. Secrets are
+    never read out; a change there waits for the user's yes. '' = go ahead."""
+    from core import confirm, sandbox
+    guarded = [p for p in paths if sandbox.private(p)]
+    if not guarded:
+        return ""
+    if action in ("read", "copy", "move", "rename"):
+        project = sandbox.PROJECT.resolve()
+        for p in (g.resolve() for g in guarded):
+            inside = project in p.parents
+            if not inside or p.relative_to(project).parts[0] in ("config", "memory") or \
+                    p.relative_to(project).parts[0].startswith("."):
+                return (f"Blocked: '{p.name}' is in a place that holds keys or private "
+                        "data. The user can open it by hand.")
+        if action == "read":
+            return ""
+    return confirm.request(key=f"file:{action}", title=f"{action} in a protected folder",
+                           detail=f"{guarded[0]}\n{detail}", run=run)
+
+
+_APPROVED = object()                 # only the on-screen yes passes this
+
+
+def _named_paths(path, name, destination) -> list[Path]:
+    base = _resolve_path(path)
+    out = [base] + ([base / name] if name else [])
+    if destination:
+        dest = _resolve_path(destination)
+        out += [dest] + ([dest / name] if name else [])
+    return out
+
+
 def _get_desktop() -> Path:
     if _OS == "Linux":
         xdg = os.environ.get("XDG_DESKTOP_DIR", "")
@@ -660,6 +694,14 @@ def file_controller(
         player.write_log(f"[file] {action} {name or path}")
 
     try:
+        if action in ("read", "write", "create_file", "create_folder", "delete", "move",
+                      "copy", "rename"):
+            held = "" if response is _APPROVED else _protected(
+                action, _named_paths(path, name, params.get("destination", "")),
+                str(params.get("content") or ""),
+                lambda: file_controller(params, _APPROVED, player))
+            if held:
+                return held
         if action == "list":
             return list_files(path)
 

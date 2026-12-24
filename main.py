@@ -89,6 +89,7 @@ from core                      import journal as agent_journal
 from core                      import reflection as agent_reflection
 from core                      import vectors as agent_vectors
 from core                      import session_store as agent_session
+from memory                    import learn as memory_learn
 from core.mcp_client            import MCPRegistry
 from core.worker               import TaskWorker
 from core.action_loader        import discover_actions
@@ -281,13 +282,16 @@ def _describe_limits(has_vision: bool, has_mic: bool) -> str:
     language.
     """
     out = [
-        "- Anything not listed above is outside your reach. Say so in one clause "
-        "and offer the nearest thing you can actually do — never mime an action "
-        "you cannot take, and never report a result you did not get.",
-        "- You act on this machine only. You cannot reach the user's other "
-        "devices, accounts or hardware except through the tools listed above.",
-        "- You remember what is in the memory block and what has been said this "
-        "session. Anything else you were told before is gone unless it was saved.",
+        "- No ready tool for a request is not an answer. Hand it to `solve`: it "
+        "researches, writes and runs its own code, uses apps, the browser and the "
+        "phone, and tries other routes. Never say you lack the capability before "
+        "that has really been tried. If it still fails, say what was tried and the "
+        "one thing that is missing. Never mime an action and never report a "
+        "result you did not get.",
+        "- You reach this computer, the web, and the user's Android phones through "
+        "`phone`. Accounts are reached through the user's own signed-in apps.",
+        "- Every past conversation is kept. The memory block shows a part; "
+        "`memory` finds the rest. Never say you do not remember before searching.",
     ]
     if has_vision:
         out.append(
@@ -666,7 +670,7 @@ class JarvisLive:
             self.ui.move_agent_cursor,
             self.ui.set_agent_cursor_active,
         )
-        self._asst_name     = "JARVI    S"   # updated each session from config
+        self._asst_name     = "JARVIS"   # updated each session from config
         self.session              = None
         self.audio_in_queue       = None
         self.out_queue            = None
@@ -879,6 +883,12 @@ class JarvisLive:
             except Exception as _adg_err:
                 print(f"[JARVIS] Auto-ad-skipper init note: {_adg_err}")
         agent_vectors.connect(BASE_DIR / "memory" / "vectors.sqlite")
+        # The solver may use every tool the agent worker may, the same way.
+        from core import solver as _solver
+        _solver.bind(
+            lambda tool, args: asyncio.run_coroutine_threadsafe(
+                self._agent_dispatch(tool, args), self._loop).result(660),
+            self._all_declarations, getattr(self, "_asst_name", "JARVIS"))
         # ── MCP servers (optional) ───────────────────────────────────────
         # Launched off-thread so a slow npx install doesn't block startup.
         # Any server failure is non-fatal: the tools simply don't appear.
@@ -1056,7 +1066,7 @@ class JarvisLive:
         if tool.startswith("mcp__") and self._mcp.has(tool):
             return await loop.run_in_executor(
                 None,
-                lambda: self._mcp.call(tool, dict(args or {})),
+                lambda: confirm_gate.hands_off(tool, True) or self._mcp.call(tool, dict(args or {})),
             ) or "Done."
         if self._action_registry.has(tool):
             ctx = {"player": self.ui, "speak": self.speak,
@@ -1068,7 +1078,7 @@ class JarvisLive:
         if self._plugin_registry.has(tool):
             return await loop.run_in_executor(
                 None,
-                lambda: self._plugin_registry.run(
+                lambda: confirm_gate.hands_off(tool, True) or self._plugin_registry.run(
                     tool, dict(args or {}),
                     player=self.ui, session_memory=None,
                 ),
@@ -1221,6 +1231,12 @@ class JarvisLive:
             )
         )
 
+    def _on_confirmed_done(self, title: str, result: str) -> None:
+        self.plugin_say(
+            f"Outcome of the request the user confirmed ({title}): {result[:600]}\n"
+            "Tell the user in one short sentence in their language. If it failed or is "
+            "not verified, say so plainly.")
+
     def request_reconnect(self, keep_context: bool = True, reason: str = ""):
         """Thread-safe: ask the run loop to tear down and rebuild the Live
         session. Called from the Qt thread. No-op until the async loop and
@@ -1300,6 +1316,7 @@ class JarvisLive:
                 from core import context_buffer as _cb_text
                 _cb_text.record("conversation:user", f"(typed) {clean[:500]}")
                 append_recent_turn("user", clean)
+                memory_learn.note_user_turn()
         except Exception as _text_ctx_err:
             print(f"[JARVIS] Text command context note: {_text_ctx_err}")
         asyncio.run_coroutine_threadsafe(
@@ -1464,6 +1481,10 @@ class JarvisLive:
                 self.ui.write_log(f"SYS: {text}")
             except Exception:
                 pass
+            # The end of a background job is nobody's return value: say it
+            # once the tool call is over.
+            if text.startswith("["):
+                threading.Timer(1.5, self.speak, args=(text,)).start()
             return
         asyncio.run_coroutine_threadsafe(
             self.session.send_client_content(
@@ -1951,10 +1972,11 @@ class JarvisLive:
             pass
 
         _ROUTER_EXEMPT = {"agent", "browser_autopilot", "save_memory",
-                          "recall_memory", "semantic_recall",
+                          "recall_memory", "semantic_recall", "memory",
                           "screen_process", "vision_stream", "close_camera",
                           "shutdown_jarvis", "system_status",
-                          "manage_monitor", "undo"}
+                          "manage_monitor", "undo", "pc_info", "pc_operator",
+                          "phone", "solve"}
         if name not in _ROUTER_EXEMPT:
             try:
                 from core.router import force_agent as _force_agent
@@ -1997,9 +2019,14 @@ class JarvisLive:
             "scroll", "wait", "press", "keystroke", "shortcut",
             "get_state", "get_url", "get_text", "list_tabs",
             "volume_up", "volume_down", "brightness_up", "brightness_down",
+            "keys", "status",
+            # Looking again, and one more tap or "back", are new requests.
+            "screen", "key", "tap", "swipe", "info", "apps", "sms", "calls", "contacts",
+            "notifications", "files",
         }
         _act_val = str(args.get("action") or "").strip().lower()
-        if _act_val not in _repeatable_actions and name not in ("screen_process", "context_recall"):
+        if _act_val not in _repeatable_actions and name not in (
+                "screen_process", "context_recall", "pc_info", "memory"):
             try:
                 _call_sig = f"{name}::{json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)}"
                 _now_tc = time.monotonic()
@@ -2410,14 +2437,14 @@ class JarvisLive:
             elif name.startswith("mcp__") and self._mcp.has(name):
                 r = await loop.run_in_executor(
                     None,
-                    lambda: self._mcp.call(name, args),
+                    lambda: confirm_gate.hands_off(name, True) or self._mcp.call(name, args),
                 )
                 result = r or "Done."
             else:
                 if self._plugin_registry.has(name):
                     r = await loop.run_in_executor(
                         None,
-                        lambda: self._plugin_registry.run(name, args, player=self.ui, session_memory=None)
+                        lambda: confirm_gate.hands_off(name, True) or self._plugin_registry.run(name, args, player=self.ui, session_memory=None)
                     )
                     result = r or "Done."
                 else:
@@ -3194,6 +3221,7 @@ class JarvisLive:
                                         meta={"chars": len(full_in)},
                                     )
                                     append_recent_turn("user", full_in)
+                                    memory_learn.note_user_turn()
                                 except Exception as _ctx_user_err:
                                     print(f"[JARVIS] User context note: {_ctx_user_err}")
                                 if self._dashboard:
@@ -3737,6 +3765,7 @@ class JarvisLive:
             if summary:
                 save_session_summary(summary, lang)
                 self._session_log = []   # clear only after a successful save
+            await asyncio.to_thread(memory_learn.learn_now)
         except Exception as e:
             print(f"[Memory] ⚠️ Session summary failed: {e}")
 
@@ -3928,6 +3957,7 @@ class JarvisLive:
             hide = self.ui.hide_confirm,
             log  = self.ui.write_log,
             resolved = self._on_confirmation_resolved,
+            finished = self._on_confirmed_done,
         )
         set_trim_notifier(self.ui.write_log)
 
