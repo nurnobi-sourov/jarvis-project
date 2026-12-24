@@ -81,7 +81,8 @@ python3 -m playwright install chromium   # browser binary for headless jobs
 
 | Tool | Purpose | Approval level |
 |---|---|---|
-| `browser_control` | Low-level verbs: `go_to`, `search`, `click`, `type`, `scroll`, `screenshot`, `get_text`, `fill_form`, tabs, `smart_click`, `smart_type` | LVL1 for reads/nav, LVL2 for form submits, LVL3 for `start_debug` |
+| `browser_control` | Low-level verbs: `go_to`, `search`, `click`, `type`, `scroll`, `screenshot`, `get_text`, `fill_form`, tabs, `smart_click`, `smart_type` | LVL1 for reads/nav, LVL2 for form submits |
+| `browser_autopilot` | A whole job on any website: checklist, real input, proof for each point. `run`, `steer`, `status`, `stop`, `setup` | Asks on screen before each step with consequences |
 | `web_search` | Google / Bing / DDG queries with compare and research modes | LVL1 |
 | `jobs` | Listing search, resume matching, cover-letter drafting, gated apply | LVL3 on `apply` |
 | `real_estate` | Property portals, side-by-side compare, gated inquiries | LVL2 on `inquire` |

@@ -539,130 +539,44 @@ def _cdp_probe(port: int) -> str | None:
         return None
 
 
-def _cdp_exe_for(browser: str) -> str | None:
-    """OS-specific binary path for the CDP relaunch, or None if unknown."""
+def _share_with_owner(browser: str) -> str:
+    """Join the user's running browser if they have shared it. Their browser is
+    never closed for this: since version 136 Chrome ignores a debugging port on
+    the normal profile, so a restart would lose their windows for nothing."""
+    from core.web import link
     name = _ALIASES.get(browser.lower().strip(), browser.lower().strip())
-    table = {
-        "Darwin": {
-            "chrome":  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "brave":   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-            "edge":    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-        },
-        "Windows": {
-            "chrome":  shutil.which("chrome") or _find_exe_windows("chrome"),
-            "brave":   shutil.which("brave")  or _find_exe_windows("brave"),
-            "edge":    shutil.which("msedge") or _find_exe_windows("msedge"),
-        },
-        "Linux": {
-            "chrome":  shutil.which("google-chrome") or shutil.which("google-chrome-stable"),
-            "brave":   shutil.which("brave-browser") or shutil.which("brave"),
-            "edge":    shutil.which("microsoft-edge"),
-        },
-    }
-    return table.get(_OS, {}).get(name)
-
-
-def _quit_running_browser(browser: str) -> None:
-    """Terminate every process matching this browser so we can relaunch it
-    with the debug port. Needed because Chrome refuses the debug flag when
-    another instance is already holding the user profile."""
+    link.allow_again(name)
+    if not link.owner_ready(name):
+        return f"Not connected, and your {name} was left as it is: {link.how_to_share(name)}."
     try:
-        import psutil as _ps
-    except Exception:
-        return
-    name = _ALIASES.get(browser.lower().strip(), browser.lower().strip())
-    needles = {
-        "chrome":   ("chrome", "chromium"),
-        "brave":    ("brave",),
-        "edge":     ("msedge", "microsoft edge"),
-        "vivaldi":  ("vivaldi",),
-        "opera":    ("opera",),
-        "operagx":  ("opera gx",),
-    }.get(name, (name,))
-    victims = []
-    for p in _ps.process_iter(attrs=("name", "exe")):
-        try:
-            info = p.info or {}
-            hay  = f"{(info.get('name') or '').lower()} {(info.get('exe') or '').lower()}"
-        except Exception:
-            continue
-        if any(n in hay for n in needles):
-            victims.append(p)
-    for p in victims:
-        try:
-            p.terminate()
-        except Exception:
-            pass
-    gone, alive = _ps.wait_procs(victims, timeout=4)
-    for p in alive:
-        try:
-            p.kill()
-        except Exception:
-            pass
-
-
-def _start_debug_browser(browser: str, port: int = _CDP_DEFAULT_PORT) -> str:
-    """Relaunch the user's browser with the CDP debug port exposed, pointing
-    at the user's REAL profile so logged-in accounts and extensions survive."""
-    name = _ALIASES.get(browser.lower().strip(), browser.lower().strip())
-    exe  = _cdp_exe_for(name)
-    if not exe:
-        return (f"I don't know where {name} is installed on this machine. "
-                f"Please launch it manually with --remote-debugging-port={port}.")
-    profile = _real_profile_dir(name)
-    _quit_running_browser(name)
-    try:
-        subprocess.Popen(
-            [exe, f"--remote-debugging-port={port}",
-                  f"--user-data-dir={profile}",
-                  "--restore-last-session"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
+        sess = _registry.get(name, cdp_port=_CDP_DEFAULT_PORT)
+        sess.run(sess.get_url(), timeout=100)
     except Exception as e:
-        return f"Could not launch {name} in debug mode: {e}"
-    # Wait up to 10s for the debug port to come up.
-    import time as _t
-    for _ in range(40):
-        if _cdp_probe(port) is not None:
-            # Auto-attach so the next interactive action just works.
-            try:
-                sess = _registry.get(name, cdp_port=port)
-                sess.run(sess.get_url())
-            except Exception as e:
-                return (f"{name} relaunched in debug mode on :{port}, "
-                        f"but attach failed: {e}")
-            return (f"Relaunched {name} with debug port :{port} and attached. "
-                    f"You're logged in as before — your real profile is in use.")
-        _t.sleep(0.25)
-    return (f"Relaunched {name}, but port :{port} did not come up within 10s. "
-            f"Try again, or launch manually.")
+        return f"{name} did not let me in: {str(e)[:160]}"
+    return f"Connected to your running {name}, with your sign-ins and tabs."
 
 
 def _cdp_launch_hint(browser: str, port: int) -> str:
-    """One-line instruction the user can read aloud and act on."""
+    from core.web import link
     name = _ALIASES.get(browser.lower().strip(), browser.lower().strip())
-    exe = {
-        "Darwin": {
-            "chrome":  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "brave":   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-            "edge":    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-        },
-        "Windows": {
-            "chrome":  "chrome.exe",
-            "brave":   "brave.exe",
-            "edge":    "msedge.exe",
-        },
-        "Linux": {
-            "chrome":  "google-chrome",
-            "brave":   "brave-browser",
-            "edge":    "microsoft-edge",
-        },
-    }.get(_OS, {}).get(name, name)
-    profile = _real_profile_dir(name)
-    return (
-        f"To attach, quit {name} first, then relaunch it with: "
-        f'"{exe}" --remote-debugging-port={port} --user-data-dir="{profile}"'
-    )
+    return link.how_to_share(name).capitalize() + "."
+
+
+def _own_settings_kept() -> dict:
+    """Leave the user's download folder and display settings as they are
+    (possible since Playwright 1.60)."""
+    from core.web import link
+    return {} if link.engine_problem() else {"no_defaults": True}
+
+
+def _endpoint(browser: str, port: int) -> str | None:
+    """Where the user's running browser can be joined, or None."""
+    from core.web import link
+    name = _ALIASES.get(browser.lower().strip(), browser.lower().strip())
+    found = _cdp_probe(port)
+    if not found and port == _CDP_DEFAULT_PORT and name in link._KNOWN and link.owner_ready(name):
+        found = link.endpoint(link.owner_dir(name))
+    return found
 
 
 # Match a process name/exe path to a known browser slug. Chromium browsers all
@@ -829,6 +743,7 @@ class _BrowserSession:
         # has open rather than starting a parallel process.
         self._cdp_port: int | None = cdp_port
         self._cdp_browser: Browser | None = None
+        self._own = False           # attached to JARVIS's own window
 
         self._loop:    asyncio.AbstractEventLoop | None = None
         self._thread:  threading.Thread | None          = None
@@ -899,6 +814,13 @@ class _BrowserSession:
         # CDP: never close the real browser; disconnect only. Closing the
         # context would also close the user's tabs.
         if self._cdp_browser is not None:
+            try:
+                from core.web import agent
+                if self._own and not agent.busy():
+                    cdp = await self._cdp_browser.new_browser_cdp_session()
+                    await cdp.send("Browser.close")
+            except Exception:
+                pass
             try:
                 await self._cdp_browser.close()  # disconnects CDP, leaves Chrome alive
             except Exception:
@@ -1080,13 +1002,15 @@ class _BrowserSession:
         # CDP attach: user already started their own browser with
         # --remote-debugging-port — we connect, we do not spawn a new one.
         if self._cdp_port is not None:
-            endpoint = _cdp_probe(self._cdp_port)
+            endpoint = _endpoint(self.browser_name, self._cdp_port)
             if endpoint is None:
                 raise RuntimeError(
                     f"CDP port {self._cdp_port} not reachable. "
                     f"{_cdp_launch_hint(self.browser_name, self._cdp_port)}"
                 )
-            self._cdp_browser = await self._pw.chromium.connect_over_cdp(endpoint)
+            # The browser asks its user first; give them time to press Allow.
+            self._cdp_browser = await self._pw.chromium.connect_over_cdp(
+                endpoint, timeout=90_000, **_own_settings_kept())
             # Chrome exposes exactly one default BrowserContext over CDP.
             ctxs = self._cdp_browser.contexts
             self._context = ctxs[0] if ctxs else await self._cdp_browser.new_context()
@@ -1143,6 +1067,20 @@ class _BrowserSession:
             self._page = await self._adopt_page()
             print(f"[Browser] ✅ Safari launched")
             return
+
+        from core.web import link
+        if self.browser_name in link._KNOWN:
+            # Jarvis's own window: the same one browser_autopilot works in. The
+            # user's normal profile cannot be driven since Chrome 136.
+            try:
+                url = await asyncio.to_thread(link.start_own, self.browser_name)
+                self._cdp_browser = await self._pw.chromium.connect_over_cdp(url)
+                self._context, self._own = self._cdp_browser.contexts[0], True
+                self._page = await self._adopt_page()
+                print(f"[Browser] ✅ Working in JARVIS's own {self.browser_name} window")
+                return
+            except Exception as e:
+                print(f"[Browser] ⚠️  own window failed ({e}), launching directly")
 
         profile = _real_profile_dir(self.browser_name)
 
@@ -2244,7 +2182,7 @@ _registry = _SessionRegistry()
 # said "open YouTube and play X". Asking "may I access your browser?" before
 # doing it is over-permission: the request itself IS the permission. Only
 # actions that read private page content are left behind the one-time gate,
-# and the truly sensitive ones (fill_form, download, start_debug) keep their
+# and the truly sensitive ones (fill_form, download) keep their
 # own confirmation further down.
 _NO_CONSENT_ACTIONS = {
     "switch", "list_browsers", "close", "close_all", "attach_help",
@@ -3146,9 +3084,8 @@ def browser_control(
     if action == "attach":
         port = int(params.get("port", _CDP_DEFAULT_PORT))
         target = browser or _detect_default_browser()
-        if _cdp_probe(port) is None:
-            result = (f"Cannot attach — nothing listening on CDP port {port}. "
-                      + _cdp_launch_hint(target, port))
+        if _endpoint(target, port) is None:
+            result = f"Cannot attach to {target}: " + _cdp_launch_hint(target, port)
             _log(player, result)
             return result
         try:
@@ -3162,22 +3099,7 @@ def browser_control(
         return result
 
     if action == "start_debug":
-        target = browser or _detect_default_browser()
-        port   = int(params.get("port", _CDP_DEFAULT_PORT))
-        # Destructive — closes the user's running browser. Must confirm on HUD.
-        if _confirm is not None and _confirm.is_bound():
-            def _do_start() -> str:
-                return _start_debug_browser(target, port)
-            result = _confirm.request(
-                key=f"browser-debug-{target}",
-                title=f"Relaunch {target} in control mode",
-                detail=(f"Quit any open {target} windows and reopen it in debug "
-                        f"mode on port {port} so I can control it directly. "
-                        f"Your real profile and logins are preserved."),
-                run=_do_start,
-            )
-        else:
-            result = _start_debug_browser(target, port)
+        result = _share_with_owner(browser or _detect_default_browser())
         _log(player, result)
         return result
 
@@ -3451,13 +3373,9 @@ def browser_control(
         target_for_msg = (browser or _registry._active_browser
                           or _detect_default_browser())
         result = (
-            f"Cannot run '{action}' — no controllable Playwright session "
-            f"for {target_for_msg} yet. Call action='attach' (if the "
-            f"browser is running with CDP on port {_CDP_DEFAULT_PORT}) or "
-            f"action='start_debug' (relaunches the browser in control "
-            f"mode, keeping your profile and logins). I will not open a "
-            f"separate automation window — that would operate on a tab "
-            f"you cannot see."
+            f"Cannot run '{action}' in {target_for_msg}: it is not shared with me yet. "
+            f"Use browser_autopilot for this job; it has its own way into a page. Or "
+            + _cdp_launch_hint(target_for_msg, _CDP_DEFAULT_PORT)
         )
         _log(player, result)
         return result
@@ -3474,7 +3392,7 @@ def browser_control(
         (browser or _registry._active_browser or _detect_default_browser()).lower().strip(),
     )
     if not _registry.has(target_name) and target_name in _detect_running_browsers():
-        endpoint = _cdp_probe(_CDP_DEFAULT_PORT)
+        endpoint = _endpoint(target_name, _CDP_DEFAULT_PORT)
         if endpoint is not None:
             try:
                 sess_pre = _registry.get(target_name, cdp_port=_CDP_DEFAULT_PORT)
@@ -3495,11 +3413,9 @@ def browser_control(
             return result
         else:
             result = (
-                f"You already have {target_name} open, but I can't control it "
-                f"directly yet. Say 'relaunch {target_name} in control mode' "
-                f"(or call start_debug) and I'll close it and reopen it with "
-                f"your real profile so I can act on your actual tabs. Your "
-                f"logins and extensions stay intact."
+                f"You have {target_name} open, but it is not shared with me. Use "
+                f"browser_autopilot for the whole job (it can work in my own window), or "
+                + _cdp_launch_hint(target_name, _CDP_DEFAULT_PORT)
             )
             _log(player, result)
             return result

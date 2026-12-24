@@ -72,3 +72,46 @@ earlier time was never answered, Jarvis asks which of the two is meant.
 ## 19. Round 2 had one independent reviewer (same model family)
 20 findings, all fixed with regression tests. One stated cause was wrong ("at" is also Banglish
 for eight); the finding was right. Weaker than a review by another provider.
+
+## 20. The browser is never restarted to get in
+Chrome ignores the switch since version 136. The owner shares it, or Jarvis uses its own window.
+
+## 21. The model gets no script tool
+Fixed code reads pages and tables. A model's script in a signed-in page would pass every gate.
+
+## 22. The judge sees results, not plans
+A veto before each action made agents worse in the research; a check of the result helps.
+
+## 23. Tests cannot reach the owner's browser
+A live test on 2026-12-24 went into the owner's Chrome by the Mac way in: it switched on "Allow
+JavaScript from Apple Events" and led their front tab to a test page. Since then `link.sealed()`
+closes every way in when a test profile is set, an open tab is never navigated, and that setting
+is explained instead of switched on. The owner was told at once.
+
+## 24. Labels decide when to ask, the network decides what leaves
+The review showed that a page can hang anything on any control. Every action now goes through one
+rule on the control's fresh state, and `core/web/brake.py` holds back what is unfamiliar after a press
+nobody approved. A list of what looks bad was tried first and had holes; now only known kinds of
+requests pass. What was held stays held for the life of the page: pages try again by themselves, also
+after a no. Then Jarvis leaves its tab with a second layer that refuses everything, because Chrome
+keeps requests made while leaving, unreported, and sends them once nobody intercepts.
+Limits: the Mac script way has no brake, so there it asks beforehand. In the owner's own tab nothing
+is navigated away; the brake stays on and the report says to reload. Fetches with GET to the same site
+pass unless the address or its names look like sending. A killed Jarvis can no longer hold anything.
+
+## 25. After a wrong result nothing is sent again
+In a live run the agent "corrected" a wrong order by ordering twice more. What is out is out: the
+owner decides. Before sending, a second model compares the contents with the command.
+
+## 26. Search engines' robot checks are not worked around
+A search counts only when results are there. Otherwise the next engine, then `web_search`.
+
+## 27. Proof is compared without spaces
+A page is read in pieces, joined with spaces the sentence does not have. A true quote about 1913 was
+refused in a live run. Long quotes are now compared without spaces, quote marks and footnotes.
+
+## 28. Round 3 had one independent reviewer, three passes (same model family)
+20, then 9, then 6 new findings, each reproduced by the reviewer on local pages; all fixed with tests.
+The fixes of the last six were checked with the reviewer's own scripts, not by a fourth pass. Weaker
+than a review by another provider. The price of asking about everything unfamiliar is a question now
+and then that a person would not have needed.

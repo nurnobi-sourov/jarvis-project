@@ -1,8 +1,9 @@
 # State
 
-- Phase: round 2 (human needs, v2026.12.24.2) delivered, not committed
-- Last completed: G10, independent review: 20 findings fixed, 524 tests pass on macOS
-- Next: the owner tries it; commit when the owner says so. CI runs on a pull request to main or a
-  push to main, not on a push to development
-- Not run: the background reminder job on a real system (needs the owner's yes), Windows and Linux,
-  a phone this round, the real Calendar app, a backup to a USB disk, the full voice app
+- Phase: round 3 (browser control, v2026.12.24.3) delivered, not committed
+- Last completed: W7, three review passes: all findings fixed. 721 tests pass on macOS (65 skipped,
+  64 of them need Playwright 1.60 or newer and pass separately: `tests/test_web_live.py`)
+- Next: the owner runs `pip install -r requirements.txt`, shares Chrome once, tries it; commit when
+  the owner says so. CI runs on a pull request to main or a push to main, not on development
+- Not run: Windows, Linux, the owner's real shared Chrome, the Mac script way since the incident of
+  2026-12-24, real shops, mail or bank sites, the full voice app

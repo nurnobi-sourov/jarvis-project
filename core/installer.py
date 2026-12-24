@@ -123,8 +123,9 @@ def install_for_config(config: dict, log: Callable | None = None) -> None:
         _pip(pkg, log)
 
     # Playwright: install the package + download Chromium browser
-    if not _available("playwright"):
-        _pip("playwright", log)
+    from core.web.link import engine_problem
+    if not _available("playwright") or engine_problem():
+        _pip("playwright>=1.60,<2", log)
         if log:
             log("SYS: Downloading Playwright browser (Chromium, ~150 MB — one-time)…")
         subprocess.run(

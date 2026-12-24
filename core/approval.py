@@ -84,7 +84,6 @@ _LVL3_IRREVERSIBLE = frozenset({
     "computer_settings.sleep", "computer_settings.logout",
     "file_controller.delete", "file_controller.move_to_trash",
     "file_dedupe.apply",
-    "browser_control.start_debug",      # quits the user's running browser
     "shell",                             # arbitrary command execution
     "python_exec",                       # arbitrary code execution
     "send_message",                      # outbound SMS / IM

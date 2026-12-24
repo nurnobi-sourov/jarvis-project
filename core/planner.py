@@ -40,10 +40,9 @@ Rules:
      with smaller id.
   4. Prefer parallelism where it is safe — leave deps empty when steps do
      not read each other's output.
-  5. For interactive multi-step web UI workflows inside an ALREADY OPEN web app
-     (Meta Ads Manager, account switchers, dropdowns, campaign setup, dashboards,
-     complex forms), use a SINGLE step with tool \"browser_autopilot\" and args
-     {{\"action\": \"run\", \"goal\": \"<exact user goal>\", \"browser\": \"chrome\"}}!
+  5. For any job of several steps on a website (forms, bookings, orders, account
+     switchers, dashboards, comparing, an ALREADY OPEN web app), use a SINGLE step with tool \"browser_autopilot\" and args
+     {{\"action\": \"run\", \"goal\": \"<the full user goal, every detail>\"}}!
      NEVER navigate away from the user's open web app (for example, if Chrome is
      already on adsmanager.facebook.com, NEVER go_to admanager.google.com!).
      Never call open_app for websites — use browser_control go_to instead.

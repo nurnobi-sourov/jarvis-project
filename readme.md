@@ -331,7 +331,8 @@ Mark LV/
 │   ├── computer_settings.py  # Volume, brightness, WiFi, power (per-OS)
 │   ├── computer_control.py   # Keyboard shortcuts, mouse, window management
 │   ├── open_app.py           # Application launcher (per-OS name map)
-│   ├── browser_control.py    # Web browser control
+│   ├── browser_control.py    # Web browser control (single actions)
+│   ├── browser_autopilot.py  # Whole jobs on websites (engine: core/web/)
 │   ├── file_controller.py    # File system operations
 │   ├── file_processor.py     # Document reading and summarization
 │   ├── send_message.py       # Messaging integration

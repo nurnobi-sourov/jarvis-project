@@ -20,7 +20,7 @@ pysysaudio>=0.2,<0.3; (sys_platform == "darwin" or sys_platform == "win32") and 
 # ── Web search & browser control ──────────────────────────────────────────────
 requests>=2.31,<3
 beautifulsoup4>=4.12,<5
-playwright>=1.40,<2
+playwright>=1.60,<2
 
 # ── Video on the HUD ──────────────────────────────────────────────────────────
 # Qt plays local files and direct media URLs on its own — QtMultimedia comes

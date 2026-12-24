@@ -293,7 +293,11 @@ class TaskWorker:
                 if _pend.is_pending(result):
                     # Not a result yet. Judging it now would start the job twice.
                     result = await asyncio.to_thread(_pend.settle, tool, str(result))
-                    if result.startswith("Declined:"):
+                    # A browser job that waits for the user, or may have sent something
+                    # already, is never run a second time to "repair" it.
+                    if result.startswith("Declined:") or tool == "browser_autopilot" and (
+                            "SUBMISSION ATTEMPTED" in result or result.startswith(
+                                ("NEEDS_INPUT:", "Stopped:", "Requested, NOT verified:"))):
                         _tasks.set_step_status(sid, "failed", result=result, error=result)
                         _journal.write("step_declined", step_id=sid, tool=tool)
                         self._notify(f"SYS: ✗ {verb} — {result}")
@@ -310,6 +314,11 @@ class TaskWorker:
                 _journal.write("step_verify_fail", step_id=sid, tool=tool,
                                verify=verify, result=str(result)[:400],
                                why=why, repairs=repairs)
+                if tool == "browser_autopilot" and "sent with your yes" in str(result):
+                    # It is out. Another try would send it twice.
+                    _tasks.set_step_status(sid, "failed", result=str(result)[:4000], error=why)
+                    self._notify(f"SYS: ✗ {verb} — {why}. Not repeated: {str(result)[:300]}")
+                    return
                 if repairs < _MAX_REPAIRS:
                     patched = self._deterministic_recovery(
                         step, args, why, attempted_keys) or \

@@ -6,6 +6,43 @@ The version shows in the window title, header, footer and the
 startup panel line `SYS: JARVIS v<version> (...)`, so a pull can be
 verified before testing. Never reuse a version for a different build.
 
+## v2026.12.24.3 — The browser operator, built again
+Research and reasons: `.claude/project/reports/browser-control-research.md`.
+- **`browser_autopilot` works on macOS, Windows and Linux** (`core/web/`), before only on macOS.
+  It drives the browser with real input, so the user's own mouse stays free.
+- **Nothing left out**: the command becomes a checklist from the user's words alone; every point
+  needs proof found on a page by code, then a second model checks the result. "Verified" now
+  means that. Before, the worker's own word was enough.
+- **Sees the whole page**: text, tables, frames of other sites, shadow DOM, messages, long pages,
+  PDFs. **Does** home-made lists, calendars, suggestions, sliders, switches, drag and drop, hover
+  menus, uploads, downloads, pop-ups, tabs, page questions. Every action is read back and the
+  model is told what changed; a step that led back to the same place is not repeated.
+- **Asks first, in code**: send, buy, post, submit, delete and the like wait for the yes on
+  screen, which shows what is in the form and the total, and is void when either changes. A
+  second sending is pointed out. Forms with empty required fields are not submitted.
+- **Held back in the browser itself**: a harmless-looking control that posts a form, deletes, or
+  sends what was written is stopped before anything leaves, and becomes a question. One yes is
+  one press, for exactly the contents, price and person shown; a page question nobody has seen is
+  asked separately. After a no, a page that keeps trying gets nothing out.
+- **A look before sending**: a second model compares the form with the command before the user is
+  asked. If the result turns out wrong, nothing is sent a second time without the user's word.
+- **The right one of several**: "Add to basket" is known by the product beside it, not by its
+  place, so a list that was sorted meanwhile does not swap the product. "Load more" and next
+  pages must be looked at before an answer about all or the cheapest counts.
+- **Pages cannot give orders**: only places the user named, links seen or a search are opened;
+  addresses inside the computer never; no made-up phone numbers or e-mail addresses; passwords,
+  codes and card numbers are neither read nor typed by a model.
+- **Sign-in, code, CAPTCHA**: handed to the user, then the work goes on by itself. After a
+  question, the answer continues the same task (`steer`) and starts nothing twice.
+- **Inside the user's own Chrome** once they share it (chrome://inspect/#remote-debugging), else
+  in Jarvis's own window, where sign-ins stay. The tab the user has open is never led away.
+- **Removed**: `start_debug` closed the user's whole browser to reopen it with a switch Chrome
+  has ignored since version 136. It now only connects, and closes nothing. A fixed rate of 125
+  taka to the dollar no longer counts as "the right amount".
+- **Fixed**: a planned step with a browser job was marked done after a moment while the job still
+  ran; one short outage benched a Gemini model for 30 minutes.
+- Needs Playwright 1.60 or newer: `pip install -r requirements.txt`.
+
 ## v2026.12.24.2 — What people really need: remembering, money, scams, files, trust
 Research and reasons: `.claude/project/reports/human-needs-research.md`.
 - **Reminders** (`core/reminders.py`, `core/when.py`, tool `reminder`): stay until answered,

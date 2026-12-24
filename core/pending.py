@@ -22,6 +22,9 @@ def _job(tool: str):
     if tool in ("pc_operator", "phone"):
         from core.pc import operator
         return operator
+    if tool == "browser_autopilot":
+        from core.web import agent
+        return agent
     if tool == "solve":
         from core import solver
         return solver

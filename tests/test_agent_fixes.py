@@ -185,11 +185,7 @@ def test_rust_helper_python_fallback(tmp_path=None):
 
 
 def test_autopilot_recovery_not_pause():
-    """Loop/empty decision must trigger recovery, not instant NEEDS_INPUT."""
-    src = (Path(__file__).resolve().parent.parent
-           / "actions" / "browser_autopilot.py").read_text()
-    assert "RECOVERY:" in src and "loop_recoveries" in src
-    assert "decision_retries" in src
+    """A repeated step gives feedback first; see tests/test_web.py for the behaviour."""
     prompt = (Path(__file__).resolve().parent.parent
               / "core" / "prompt.txt").read_text()
     assert "AGENT BRAIN" in prompt and "BANGLISH" in prompt

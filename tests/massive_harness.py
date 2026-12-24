@@ -96,9 +96,9 @@ for g in ["facebook kholo", "youtube kholo", "meta ads manager kholo",
           "chatgpt te jao", "trial ai profile e youtube kholo"] * 20:
     check("router_known_site_agent", route(g) == "agent", g)
 # currency verification (22-bag budget bug)
-from actions.browser_autopilot import _values_match as _vm
+from core.web.hands import _same as _vm
 for want, got, exp in [("$5", "5.00", True), ("$5", "625", False),
-                       ("$5", "\u09f3625", True), ("$5", "\u09f35", False),
+                       ("$5", "\u09f3625", False), ("$5", "\u09f35", False),
                        ("5", "5.00", True), ("50", "$5.00", False)] * 20:
     check("currency_values_match", _vm(want, got) == exp, f"{want} vs {got}")
 

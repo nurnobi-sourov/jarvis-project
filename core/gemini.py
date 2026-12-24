@@ -238,7 +238,10 @@ _COOLDOWN_SECONDS = 300
 _GONE_SECONDS = 6 * 60 * 60
 # Overloaded or timing out. Usually passes, so a shorter rest than "gone" —
 # but long enough that the fourteen-second wait is paid once, not repeatedly.
-_UNAVAILABLE_SECONDS = 30 * 60
+# A single 503 is often over within the minute, and one bad spell used to bench
+# every model for half an hour, so the rest grows only while it keeps failing.
+_UNAVAILABLE_SECONDS = (60, 5 * 60, 30 * 60)
+_strikes: dict[str, int] = {}
 _cooldown: dict[str, float] = {}
 _cool_lock = threading.Lock()
 
@@ -538,7 +541,9 @@ def call(contents, tier: str = FAST, config=None,
             kwargs = {"model": model, "contents": contents}
             if config is not None:
                 kwargs["config"] = config
-            return cl.models.generate_content(**kwargs)
+            reply = cl.models.generate_content(**kwargs)
+            _strikes.pop(model, None)
+            return reply
         except Exception as e:
             msg = str(e)
             if is_quota_error(msg):
@@ -549,9 +554,12 @@ def call(contents, tier: str = FAST, config=None,
                 _cool(model, _GONE_SECONDS)
                 print(f"[Gemini] {model}: unavailable to this key — set aside")
             elif is_unavailable_error(msg):
-                _cool(model, _UNAVAILABLE_SECONDS)
+                strike = _strikes.get(model, 0)
+                _strikes[model] = strike + 1
+                rest = _UNAVAILABLE_SECONDS[min(strike, len(_UNAVAILABLE_SECONDS) - 1)]
+                _cool(model, rest)
                 print(f"[Gemini] {model}: not answering — resting it for "
-                      f"{_UNAVAILABLE_SECONDS // 60} minutes")
+                      f"{rest // 60} minute(s)")
             else:
                 print(f"[Gemini] {model}: {type(e).__name__}: {msg[:140]}")
     return None

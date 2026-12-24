@@ -288,7 +288,7 @@ def to_plan_steps(graph: list[SubGoal],
         "args": dict(s.args),
         "deps": list(s.deps),
         "verify": s.verify,
-        "timeout_s": 180 if s.tool in ("research", "browser_autopilot")
+        "timeout_s": 1900 if s.tool == "browser_autopilot" else 180 if s.tool in ("research",)
                      else 90,
     } for s in graph]
 

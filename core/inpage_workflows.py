@@ -104,7 +104,7 @@ def _cell_match(exp: str, act: str) -> bool:
 def _step(sid, verb, tool, args, deps, verify, recovery):
     return {"id": sid, "verb": verb[:80], "tool": tool, "args": args,
             "deps": list(deps), "verify": verify, "recovery": recovery,
-            "timeout_s": 120 if tool == "browser_autopilot" else 60}
+            "timeout_s": 1900 if tool == "browser_autopilot" else 60}
 
 
 def workflow_plan(goal: str, rows: list[list] | None = None,

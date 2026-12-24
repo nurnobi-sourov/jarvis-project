@@ -698,7 +698,7 @@ def _await_yes(run: _Run, said: str, title: str) -> tuple[bool, str] | None:
 
 def _await_task(run: _Run, text: str, tool: str) -> str:
     """The operator and the phone answer at once and work on; wait for the end."""
-    run.child = tool in ("pc_operator", "phone")
+    run.child = tool in ("pc_operator", "phone", "browser_autopilot")
     try:
         return pending.settle(tool, text, lambda: _halted(run))
     finally:
@@ -709,7 +709,9 @@ def _await_task(run: _Run, text: str, tool: str) -> str:
 
 def _stop_child() -> None:
     from core.pc import operator
+    from core.web import agent
     operator.stop()
+    agent.stop()
 
 
 def _drive(run: _Run) -> None:

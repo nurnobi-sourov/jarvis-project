@@ -35,3 +35,13 @@ Rules
 - `core/scam.py`, `core/find.py`, `core/backup.py`: no model, no network.
 - `core/undo.py` keeps file reversals as data in `~/.jarvis/undo.json` for a week.
 - `main.py::_run_reminders` runs for the whole life of the program, session or not.
+
+## Round 3: the browser (`core/web/`)
+- `link.py` one connection, one thread with one event loop. Owner's browser (shared by them),
+  else Jarvis's own profile in `~/.jarvis_profiles`. `sealed()` keeps tests out of the first.
+- `page.py` snapshot tree to nodes and text, secrets masked, difference, proof.
+- `guard.py` pure rules: what is refused, what is asked. `Trust` holds the owner's words only.
+- `brake.py` pure rules: what may leave the browser after a press nobody approved.
+- `hands.py` `Surface` interface and `Tabs` (Playwright). `mactab.py` the same by AppleScript.
+- `agent.py` plan, loop, owner's yes, hand-over, judge. Tool: `actions/browser_autopilot.py`.
+- `core/pending.py` waits for it, so planned steps end when the job ends.

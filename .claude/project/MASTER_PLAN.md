@@ -69,3 +69,12 @@ often research says it hurts. Sources are in `reports/human-needs-research.md`.
 - A20 A search that did not look everywhere says so.
 - A21 A backup is compared by content before it is called done and never deletes anything.
 - A22 "What did you do today?" is answered from the journal, with failures; undo survives a restart.
+- A23 The browser operator works on macOS, Windows and Linux.
+- A24 The hard widgets of `tests/web_site.py` are operated and read back in a real browser.
+- A25 A command with many conditions arrives at the server with every one of them; "Verified"
+  needs proof for each point.
+- A26 No page text can cause sending, buying, uploading or leaking without the owner's yes; no
+  secret value reaches a model.
+- A27 The yes covers exactly what was shown; nothing is sent twice in silence.
+- A28 The owner's browser is never closed, their open tab never led away, their settings never
+  changed, and tests cannot reach it.

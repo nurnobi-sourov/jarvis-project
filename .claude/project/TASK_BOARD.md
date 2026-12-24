@@ -30,3 +30,15 @@
 | G8 | routines | done | - |
 | G9 | calendar on Windows and Linux | done | A15 |
 | G10 | independent review, fixes, hand-over | done | all |
+
+## Round 3: the browser
+
+| id | task | status | acceptance |
+|----|------|--------|------------|
+| W1 | connection: owner's shared browser, own window, Mac tab | done | A23 A28 |
+| W2 | eyes: whole page as text, secrets removed | done | A24 A26 |
+| W3 | hands: real input, read back | done | A24 |
+| W4 | brain: checklist, feedback, judge, hand-over | done | A25 |
+| W5 | guard: the owner's yes, addresses, typing, files | done | A26 A27 |
+| W6 | local site of hard widgets, live runs with Gemini | done | A24 A25 |
+| W7 | independent review and fixes | done | A26 |

@@ -505,15 +505,15 @@ def _check(cat, p):
         return ok == (not is_fail)
     if cat == "currency_matrix":
         amount, variant, _x = p
-        from actions.browser_autopilot import _values_match
+        from core.web.hands import _same as _values_match
         cases = [
-            (f"${amount}", f"৳{amount * 125}", True),
+            (f"${amount}", f"৳{amount * 125}", False),
             (f"${amount}", f"৳{amount}", False) if amount != 0 else
-            (f"${amount}", f"৳{amount}", True),
-            (f"{amount} USD", f"{amount * 125} BDT", True),
+            (f"${amount}", f"৳{amount}", False),
+            (f"{amount} USD", f"{amount * 125} BDT", amount == 0),
             (f"${amount}", f"${amount}.00", True),
             (f"${amount}", f"${amount * 10}", False),
-            (f"৳{amount * 125}", f"${amount}", True),
+            (f"৳{amount * 125}", f"${amount}", False),
         ]
         want, got, exp = cases[variant]
         return _values_match(want, got) == exp
