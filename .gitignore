@@ -1,4 +1,65 @@
-config/api_keys.json
+# --- Secrets ---------------------------------------------------------------
+.env
+.env.*
 *.env
-memory/*.json
-memory/*.sqlite
+!.env.example
+*.key
+*.pem
+*.crt
+*.p12
+
+# Everything in config/ is local (API keys, TLS certs, memory key, saved
+# credentials, user settings) except the files listed here.
+config/*
+!config/__init__.py
+!config/jarvis.ico
+!config/*.example.json
+
+# --- Personal runtime data -------------------------------------------------
+# Everything in memory/ is user data (journal, databases, backups) except the
+# Python package source.
+memory/*
+!memory/*.py
+
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+
+# --- Logs and generated output ---------------------------------------------
+/logs/
+*.log
+/reports/
+tests/*_evidence.json
+
+# --- Python ----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+*.egg-info/
+/build/
+/dist/
+
+# --- Rust / native binaries ------------------------------------------------
+target/
+/bin/
+
+# --- Node ------------------------------------------------------------------
+node_modules/
+
+# --- OS / editors ----------------------------------------------------------
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# --- Local AI tool settings ------------------------------------------------
+.claude/settings.local.json
+.claude/worktrees/
