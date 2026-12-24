@@ -1,3 +1,10 @@
+## v2026.12.24.5 — Freefall execution layer (2026-12-24)
+- Instant exact commands (Bengali/Banglish/English), whole-or-none, negation-safe; no 1.2s grace, no planner.
+- 15-verb command grammar + streaming line dispatch, max 6/turn, fallback to existing planner on any mismatch.
+- Decider split (small judgements local, hard plan via router), latency clocks panel line + ~/.jarvis_latency.jsonl.
+- Voice prompt compacted (browser catalogue section -> grammar+rules); Bengali/routing/evidence/hard rules verbatim.
+- One-fork browser_state + 2s is_running cache. Flag JARVIS_FREEFALL_EXEC=0 restores old path.
+
 # Jarvis Changelog
 
 **Standing rule (2026-12-23): every update round bumps the version

@@ -172,8 +172,14 @@ def _live_browser_context() -> str:
     try:
         from actions import _mac_chrome as _mc
         if _mc.available() and _mc.is_running("chrome"):
-            url = _mc.active_url("chrome") or ""
-            title = _mc.active_title("chrome") or ""
+            # Freefall pattern: one osascript fork for url+title
+            # (was two), state reused; old reads remain the fallback.
+            try:
+                _st = _mc.browser_state("chrome")
+                url, title = _st.get("url",""), _st.get("title","")
+            except Exception:
+                url = _mc.active_url("chrome") or ""
+                title = _mc.active_title("chrome") or ""
             lines = []
             if url:
                 lines.append(
@@ -366,6 +372,42 @@ def plan_goal(goal: str,
     # YouTube search/play, open a known site) get a ready plan locally in
     # microseconds instead of paying a Gemini planner round-trip. Anything
     # ambiguous falls through to the LLM planner unchanged.
+    # Freefall execution layer: exact instant command or grammar
+    # lines dispatch locally in microseconds, streaming line-by-line,
+    # max 6/turn. Anything inexact falls through to fast_plan/LLM
+    # unchanged (whole-or-none, negation-safe, flag-gated).
+    try:
+        from core.freefall_exec import (decide as _ff_decide,
+                                        grammar_to_steps as _ff_steps,
+                                        StreamingDispatcher as _ff_disp)
+        _ff = _ff_decide(goal)
+        if log:
+            log(f"[Decider] tier={_ff['tier']} instant="
+                f"{bool(_ff['instant'])} risky={_ff['risky']}")
+        _ff_lines = None
+        if _ff["instant"] is not None:
+            _c = _ff["instant"]
+            _ff_lines = [_c["verb"] + (" " + _c["target"] if _c["target"] else "")]
+        elif "\n" in goal.strip():
+            _ff_lines = goal.strip().splitlines()
+        if _ff_lines:
+            _collected = []
+            _disp = _ff_disp(_collected.append)
+            for _ln in _ff_lines:      # stream: line complete -> dispatch
+                _disp.feed(_ln + "\n")
+            _disp.finish()
+            if not _disp.failed and _collected:
+                _steps = _ff_steps(
+                    [c["verb"] + (" " + c["target"] if c["target"] else "")
+                     + "".join(f" {k}={v}" for k, v in c["opts"].items())
+                     for c in _collected], tool_names)
+                if _steps:
+                    if log:
+                        log(f"[Planner] freefall instant/grammar plan "
+                            f"({len(_steps)} step) for: {goal[:80]}")
+                    return _validate({"plan": _steps}, tool_names)
+    except Exception:
+        pass
     try:
         from core.fast_intent import fast_plan
         from core.orchestrator import is_long_horizon as _lh

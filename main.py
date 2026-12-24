@@ -1534,6 +1534,19 @@ class JarvisLive:
         memory     = load_memory()
         mem_str    = format_memory_for_prompt(memory)
         sys_prompt = _load_system_prompt()
+        # Freefall pattern: compact voice prompt (65k -> ~39k chars);
+        # Bengali/routing/evidence/hard-rules sections verbatim,
+        # flag JARVIS_FREEFALL_EXEC=0 restores the full prompt.
+        try:
+            from core.freefall_exec import compact_prompt as _ff_compact
+            _before = len(sys_prompt)
+            sys_prompt = _ff_compact(sys_prompt)
+            if len(sys_prompt) != _before:
+                self.ui.write_log(
+                    f"SYS: voice prompt {_before} -> {len(sys_prompt)} "
+                    "chars (freefall compact)")
+        except Exception:
+            pass
 
         now      = datetime.now()
         time_str = now.strftime("%A, %B %d, %Y — %I:%M %p")
@@ -1870,9 +1883,22 @@ class JarvisLive:
             self._reflex_gen += 1
             gen = self._reflex_gen
             speech_ts = time.monotonic()
+            # Freefall decider: exact instant commands dispatch with
+            # NO grace wait; everything else keeps the 1.2s model
+            # grace exactly as before (fallback, never worse).
+            _ff_instant = False
+            _ff_clock = None
+            try:
+                from core.freefall_exec import decide as _ff_decide
+                from core.freefall_exec import LatencyClock as _ff_clock_cls
+                _ff_instant = _ff_decide(user_text)["instant"] is not None
+                _ff_clock = _ff_clock_cls()
+                _ff_clock.mark("hear"); _ff_clock.mark("decide")
+            except Exception:
+                pass
 
             async def _reflex():
-                await asyncio.sleep(1.2)
+                await asyncio.sleep(0 if _ff_instant else 1.2)
                 if gen != self._reflex_gen:
                     return
                 # Model acted on its own — code stands down (no double run).
@@ -1913,6 +1939,11 @@ class JarvisLive:
                     self.ui.write_log(
                         f"SYS: BRAIN task #{task_id} planned "
                         f"({len(steps)} step(s)).")
+                    if _ff_clock is not None:
+                        _ff_clock.mark("act")
+                        self.ui.write_log("SYS: " + _ff_clock.line()
+                                          + (" instant" if _ff_instant else ""))
+                        _ff_clock.log_jsonl()
                     # Voice fix: do NOT inject a "stay silent" client
                     # turn here — at 1.2s grace it lands mid-reply and
                     # kills the model's audio (text-only symptom).

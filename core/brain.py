@@ -258,6 +258,15 @@ def reflex_decision(user_text: str, *, media_playing: bool = False,
     if speech_gate.is_stop_command(repaired):
         return {"action": "execute_plan", "reason": "stop",
                 "emotion": emotion, "goal": repaired}
+    # Freefall instant: exact whole command -> code owns it now,
+    # no grace/planner. Inexact/negated/compound -> None, unchanged.
+    try:
+        from core.freefall_exec import instant_command
+        if instant_command(repaired) is not None:
+            return {"action": "execute_plan", "reason": "freefall_instant",
+                    "emotion": emotion, "goal": repaired, "steps": 1}
+    except Exception:
+        pass
     # Deterministic plan exists? Then code owns it.
     try:
         from core.fast_intent import fast_plan

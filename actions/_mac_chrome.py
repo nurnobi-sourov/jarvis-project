@@ -81,11 +81,18 @@ def _escape_js_for_applescript(js: str) -> str:
     return js.replace("\\", "\\\\").replace('"', '\\"')
 
 
+_RUNNING_CACHE: dict = {}
 def is_running(browser: str) -> bool:
-    """True if the macOS app is currently running (process exists)."""
+    """True if the macOS app is currently running (process exists).
+    2s TTL cache (Freefall pattern: reuse state, fewer forks); a
+    process starting/stopping inside 2s is re-read right after."""
     app = app_name(browser)
     if not app:
         return False
+    import time as _t
+    _hit = _RUNNING_CACHE.get(app)
+    if _hit and _t.monotonic() - _hit[0] < 2.0:
+        return _hit[1]
     # `pgrep -x` returns 0 if a process with that exact name exists. The
     # Chromium main process name on macOS matches the .app bundle name.
     try:
@@ -93,7 +100,9 @@ def is_running(browser: str) -> bool:
             ["pgrep", "-x", app],
             capture_output=True, text=True, timeout=3,
         )
-        return res.returncode == 0
+        _val = res.returncode == 0
+        _RUNNING_CACHE[app] = (_t.monotonic(), _val)
+        return _val
     except Exception:
         return False
 
@@ -107,6 +116,20 @@ def active_url(browser: str) -> str:
     return _run_osascript(
         f'tell application "{app}" to return URL of active tab of front window'
     )
+
+
+def browser_state(browser: str) -> dict:
+    """Front-tab url+title in ONE osascript fork (was two separate
+    forks per planner context read). Raises like the old reads, so
+    callers keep their existing fallback."""
+    app = app_name(browser)
+    if not app:
+        raise AppleScriptError(f"Unsupported browser: {browser}")
+    out = _run_osascript(
+        f'tell application "{app}" to return (URL of active tab of '
+        f'front window) & "\n" & (title of active tab of front window)')
+    url, _, title = out.partition("\n")
+    return {"url": url.strip(), "title": title.strip()}
 
 
 def active_title(browser: str) -> str:
