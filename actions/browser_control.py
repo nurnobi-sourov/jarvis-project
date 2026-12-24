@@ -3237,8 +3237,31 @@ def browser_control(
                 # search in-place in that tab instead of spawning a duplicate new tab!
                 try:
                     cur_u = (_macchrome.active_url(browser or "chrome") or "").lower()
-                    if eng == "youtube" and "youtube.com" in cur_u:
+                    # Trust round: in-place search ONLY when the front
+                    # window is positively read back as the requested
+                    # profile. Front tab being YouTube proves nothing
+                    # about profile — that was the live wrong-profile
+                    # failure. Unknown/mismatch falls through to
+                    # open_profile, which verifies identity itself.
+                    _prof_ok = str(_macchrome.verify_profile(
+                        browser or "chrome",
+                        params["profile"])).startswith("Verified")
+                    if eng == "youtube" and "youtube.com" in cur_u and _prof_ok:
                         result = _macchrome.navigate(browser or "chrome", p_url)
+                        try:
+                            from core.trust import verify_search as _vs
+                            _chk = _vs(params.get("query") or "",
+                                       result_url=_macchrome.active_url(
+                                           browser or "chrome") or "")
+                            result = (f"Verified: searched "
+                                      f"{params.get('query')!r} in profile "
+                                      f"{params['profile']!r}; {_chk['reason']}"
+                                      if _chk["ok"] else
+                                      f"FAILED: search not verified: "
+                                      f"{_chk['reason']}. Do not read "
+                                      f"results as answering the query.")
+                        except Exception:
+                            pass
                         _log(player, result)
                         return result
                 except Exception:

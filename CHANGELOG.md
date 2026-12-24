@@ -1,3 +1,22 @@
+## v2026.12.24.6 — Trust layer from live test (2026-12-24)
+Live voice test (Muse instructed, user watched): overlapping voices,
+status opposite to reality, Facebook new-tab lost the YouTube tab,
+wrong search text read as results, stale-session questions, approval
+asked for safe actions. No new features; wiring + subtraction.
+- **One mouth** (`core/trust.py` speech gate in `plugin_say` + worker
+  notify): narration/apology-loop/stale-session/safe-approval speech
+  suppressed; only verified result, blocked report, risky approval.
+- **Tab preservation + recovery**: `list_tabs` returns real tab ids;
+  `new_tab` snapshots before, verifies every previous tab survives,
+  recovers a lost tab (restore closed, else reopen URL) before
+  reporting; unverified preservation is FAILED, never claimed.
+- **Profile search**: in-place YouTube search only when front profile
+  identity reads back as the requested profile; search verified by
+  exact query in search box / result URL.
+- **Task ledger**: goal/steps with done-definition + evidence,
+  checkpointed; no evidence = not done; stale ledger archived silently.
+- Prompt lifecycle/notification sections shortened to the one-mouth rule.
+
 ## v2026.12.24.5 — Freefall execution layer (2026-12-24)
 - Instant exact commands (Bengali/Banglish/English), whole-or-none, negation-safe; no 1.2s grace, no planner.
 - 15-verb command grammar + streaming line dispatch, max 6/turn, fallback to existing planner on any mismatch.

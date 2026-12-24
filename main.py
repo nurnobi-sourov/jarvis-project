@@ -1140,6 +1140,21 @@ class JarvisLive:
         # "screen-e dekhte pacchi", premature "done") — speak only terminal
         # outcomes, approvals, or verified results.
         _terminal = False
+        # Trust round 2026-12-24 (live test): ONE MOUTH. Worker/plugin
+        # narration, apology loops, stale-session announcements and
+        # approval asks for safe actions never reach the user. Only a
+        # verified result, a blocked report, or a risky approval speaks.
+        if not internal:
+            try:
+                from core.trust import speech_decision as _sd
+                _dec = _sd(instruction or "",
+                           verified=("verified" in (instruction or "").lower()))
+                if not _dec["speak"]:
+                    self.ui.write_log(
+                        f"SYS: (quiet) {_dec['reason']} suppressed")
+                    return
+            except Exception:
+                pass
         try:
             from core.speech_gate import should_speak_progress as _ssp
             _low_i = (instruction or "").lower()
@@ -1219,6 +1234,8 @@ class JarvisLive:
                          "permission_needed" if "approval" in low
                          or "permission" in low else
                          "started" if "started" in low else "")
+                if event == "started":
+                    return  # one mouth: no start narration, ever
                 if event:
                     decision = ledger.decide(
                         tid, event, detail=msg,

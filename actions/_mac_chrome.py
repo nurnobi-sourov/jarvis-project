@@ -1662,7 +1662,7 @@ def list_tabs(browser: str) -> list[dict]:
         f'      set theURL to URL of t\n'
         f'      set isActive to ((id of t) is actId)\n'
         f'      set winMode to mode of w\n'
-        f'      set end of outLines to ((winIdx as text) & "|" & (tabIdx as text) & "|" & theTitle & "|" & theURL & "|" & (isActive as text) & "|" & winMode)\n'
+        f'      set end of outLines to ((winIdx as text) & "|" & (tabIdx as text) & "|" & theTitle & "|" & theURL & "|" & (isActive as text) & "|" & winMode & "|" & ((id of t) as text))\n'
         f'    end repeat\n'
         f'  end repeat\n'
         f'end tell\n'
@@ -1692,6 +1692,9 @@ def list_tabs(browser: str) -> list[dict]:
             "url":    parts[3],
             "active": parts[4].strip().lower() == "true",
             "mode": parts[5].strip() if len(parts) > 5 else "",
+            # Real tab identity (trust round): preservation checks key
+            # on this id, not on position or URL alone.
+            "id": parts[6].strip() if len(parts) > 6 else "",
         })
     return tabs
 
@@ -1795,9 +1798,16 @@ def _front_tab_count(browser: str) -> int:
         return 0
 
 
-def new_tab(browser: str, url: str = "") -> str:
+def new_tab(browser: str, url: str = "", _recover: bool = True) -> str:
     """Open a new tab in the front window (or create a window) and point it
-    at `url` if given."""
+    at `url` if given.
+
+    Trust round 2026-12-24: a new-tab open must PRESERVE every existing
+    tab (by real tab id). Live failure: Facebook opened "in a new tab"
+    and the YouTube tab was gone, then Jarvis claimed it came back.
+    Now: snapshot before, verify after, recover a lost tab (restore
+    closed tab, else reopen its URL in a fresh tab), and only then
+    report — with the tab count as evidence."""
     app = app_name(browser)
     if not app:
         raise AppleScriptError(f"Unsupported browser: {browser}")
@@ -1834,6 +1844,12 @@ def new_tab(browser: str, url: str = "") -> str:
             f'end tell'
         )
     before = _front_tab_count(browser)
+    _before_tabs: list[dict] = []
+    if _recover:
+        try:
+            _before_tabs = list_tabs(browser)
+        except Exception:
+            _before_tabs = []
     _run_osascript(script, timeout=15.0)
     ensure_window_on_pinned_display(app)
     if url:
@@ -1853,6 +1869,41 @@ def new_tab(browser: str, url: str = "") -> str:
             break
         _t2.sleep(0.4)
     host = (url.split("/")[2] if "://" in url else url) if url else ""
+    # Preservation proof: previous tabs (by id) must still exist.
+    if _recover and _before_tabs:
+        try:
+            from core.trust import verify_tabs_preserved, recovery_plan
+            _after_tabs = list_tabs(browser)
+            _chk = verify_tabs_preserved(
+                _before_tabs, _after_tabs,
+                new_url_contains=host)
+            if not _chk["ok"] and _chk["lost"]:
+                # Recovery before apology: restore, then reopen.
+                for _attempt in range(2):
+                    for _act in recovery_plan(_chk["lost"], _attempt):
+                        try:
+                            if _act == "reopen_closed_tab":
+                                reopen_tab(browser)
+                            elif _act.startswith("open_new_tab:"):
+                                new_tab(browser, _act.split(":", 1)[1],
+                                        _recover=False)
+                        except Exception:
+                            pass
+                    _t2.sleep(0.6)
+                    _after_tabs = list_tabs(browser)
+                    _chk = verify_tabs_preserved(
+                        _before_tabs, _after_tabs,
+                        new_url_contains=host)
+                    if _chk["ok"]:
+                        break
+            if not _chk["ok"]:
+                return (f"FAILED: new tab opened but preservation not "
+                        f"verified in {app}: {_chk['reason']}. "
+                        f"Do NOT claim all tabs are present.")
+            return (f"Verified: new tab in {app} at {cur or url}; "
+                    f"{_chk['reason']}.")
+        except Exception:
+            pass  # fall through to count-based verdict below
     if after > before or before == 0:
         if not url or host in cur:
             return (f"Verified: new tab in {app} (tabs {before}->{after})"
