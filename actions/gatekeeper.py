@@ -12,6 +12,7 @@ No DB writes. CRM is consulted read-only during classification.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import json
 import platform
 from pathlib import Path
@@ -138,26 +139,26 @@ def gatekeeper(
                 return "gatekeeper availability: 'start' not parseable."
 
         events: list[dict] = []
-        if platform.system() == "Darwin":
+        try:
+            from actions import _mac_apps as _ap
             try:
-                from actions import _mac_apps as _ap
-                try:
-                    days = int(params.get("days") or 14)
-                except (TypeError, ValueError):
-                    days = 14
-                events = _ap.calendar_list_events(
-                    days=days, calendar_name=params.get("calendar"),
-                ) or []
-            except Exception as e:
-                return (f"gatekeeper availability: could not read calendar "
-                        f"({type(e).__name__}: {e}).")
-        else:
-            return ("gatekeeper availability: calendar pull is macOS-only "
-                    "in this build.")
+                days = int(params.get("days") or 14)
+            except (TypeError, ValueError):
+                days = 14
+            day = _dt.datetime.strptime(start[:10], "%Y-%m-%d")
+            days = max(days, (day - _dt.datetime.now()).days + 2)   # must reach that day
+            events = _ap.calendar_list_events(
+                days=days, calendar_name=params.get("calendar"),
+            ) or []
+        except Exception as e:
+            return (f"gatekeeper availability: could not read calendar "
+                    f"({type(e).__name__}: {e}). So it is NOT known whether the time is free.")
 
         conflicts = _gk.detect_conflict(events, start, end)
         if not conflicts:
-            return f"Free {start} → {end}. No calendar conflicts."
+            unseen = (" Repeating events are not visible to me: ask if one falls there."
+                      if platform.system() == "Darwin" else "")
+            return f"Free {start} → {end}. No calendar conflicts.{unseen}"
         lines = [f"Conflicts between {start} and {end}:"]
         for ev in conflicts[:10]:
             loc = f" @ {ev.get('location')}" if ev.get("location") else ""

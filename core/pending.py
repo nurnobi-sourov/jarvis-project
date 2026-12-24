@@ -25,6 +25,9 @@ def _job(tool: str):
     if tool == "solve":
         from core import solver
         return solver
+    if tool == "backup":
+        from actions import backup
+        return backup
     return None
 
 

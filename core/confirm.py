@@ -251,7 +251,7 @@ def outcome(p: Optional[_Pending] = None, running: float = 900.0) -> str:
 _HANDS = {"computer_control", "computer_settings", "pc_control", "pc_operator",
           "send_message", "desktop_control", "game_updater", "open_app", "social_media",
           "browser_control", "browser_autopilot", "browser_flow", "form_fill", "ai_site",
-          "youtube_video", "email_manager", "jobs", "reminder", "self_diagnose",
+          "youtube_video", "email_manager", "jobs", "self_diagnose",
           "shell", "python_exec", "code_helper", "dev_agent"}
 
 

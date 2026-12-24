@@ -41,3 +41,31 @@ restrictions. Actions that cannot be undone still need the on-screen confirm.
 - A12: Jarvis does a whole job in a phone app and proves it, while the phone's own screen stays free.
 - A13: Jarvis solves a problem that has no ready tool, and never says "I can't" before different routes were tried.
 - A14: Nothing told to Jarvis is lost by a crash, a locked keychain or a long conversation.
+
+# Round 2 (2026-12-24): the gap between people's needs and Jarvis
+
+Every gap below was first reproduced in the code or on temporary data, then ranked by how
+often research says it hurts. Sources are in `reports/human-needs-research.md`.
+
+| need (evidence) | what Jarvis did | fix |
+|---|---|---|
+| Not forgetting: the commonest everyday memory failure is a planned action | two reminders in one minute overwrote each other; no list, repeat, snooze or "done"; lost after a power cut | G1 reminder engine |
+| Bills: 37% paid a late fee in a year; 27% thought it was already paid | a monthly bill vanished after its first payment; nothing was ever announced | G2 bills and promises that speak up |
+| Scams: 29% of Bangladeshi mobile-money users were targeted | nothing | G3 scam check |
+| Finding files | search stopped after 500 folders and answered "No ... found" | G4 honest search, by name and content |
+| Losing data: 20-33% never back up | nothing | G5 backup with proof |
+| Trust: undo, a record of what was done, no surprises | undo forgotten at restart; no way to ask "what did you do?" | G6 activity log, lasting undo |
+| Messages: who is waiting for my answer | raw lists only | G7 waiting list |
+| "Do it like last time" | nothing | G8 routines |
+| Calendar outside macOS | refused | G9 own calendar |
+
+## Acceptance criteria
+- A15 A reminder fires once, on time, with Jarvis open or closed, on all three systems; one
+  missed while the computer was off is shown at the next start, marked late.
+- A16 A reminder stays until the user answers it; an accidental Enter never marks it done.
+- A17 Times are understood in English, Bengali and Banglish and read back in full.
+- A18 Paying a recurring bill creates the next one; "did I pay it?" is answered from the record.
+- A19 The scam check names its reasons, never says a message is safe, and gives official numbers.
+- A20 A search that did not look everywhere says so.
+- A21 A backup is compared by content before it is called done and never deletes anything.
+- A22 "What did you do today?" is answered from the journal, with failures; undo survives a restart.

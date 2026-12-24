@@ -65,7 +65,11 @@ It's not just an assistant — it's an extension of your digital life.
 | 🌤️ Weather Report | Live weather data for your city, personalized from memory |
 | 🗺️ Dynamic Content Panel | Scrollable display layer beneath the HUD that renders web results, news, and search data |
 | 🔍 Multi-Mode Web Search | `news` / `research` / `price` / `compare` / `search` — Gemini Grounded first, DDG fallback |
-| ⏰ Smart Reminders | OS-native scheduled notifications (Windows Task Scheduler / macOS LaunchAgent / Linux systemd) |
+| ⏰ Smart Reminders | Stay until answered, repeat, come back after a power cut, also with Jarvis closed; English, Bengali, Banglish |
+| 🛡️ Scam Check | Reads a message, call or link for known tricks and names the reasons |
+| 💾 Backup | Copies to another disk, compares every copy, never deletes |
+| 📜 Activity & Undo | What Jarvis did, what failed; undo also after a restart |
+| 🔁 Routines | Several steps under one name, on request or on a schedule |
 | 📂 File Processor | Read, summarize, and answer questions about local files |
 | 🌐 Browser Control | Open URLs, navigate tabs, and interact with the browser by voice |
 | 📨 Send Message | Compose and send messages through WhatsApp, Telegram, and more |
@@ -322,7 +326,7 @@ Mark LV/
 │   ├── screen_processor.py   # Screen & webcam capture for vision
 │   ├── background_monitor.py # User-configured topic watching — daily DDG check
 │   ├── proactive.py          # Proactive 2.0 — time/context/rotation-aware check-ins
-│   ├── reminder.py           # OS-native scheduled notifications
+│   ├── reminder.py           # Reminders: set, answer, list, history
 │   ├── system_monitor.py     # CPU / RAM / GPU / temperature telemetry
 │   ├── computer_settings.py  # Volume, brightness, WiFi, power (per-OS)
 │   ├── computer_control.py   # Keyboard shortcuts, mouse, window management

@@ -71,39 +71,25 @@ def _parse_dt(s: str) -> _dt.datetime:
     raise AppleScriptError(f"could not parse datetime: {s!r}")
 
 
-def _as_date(dt: _dt.datetime) -> str:
-    """Build an AppleScript `date` expression from a datetime, independent
-    of macOS locale (which breaks `date "2026-11-10 14:00"` outside en_US)."""
-    return (
-        f'(current date) '
-        f'as date\n'
-        f'set theDate to it\n'
-        f'set year of theDate to {dt.year}\n'
-        f'set month of theDate to {dt.month}\n'
-        f'set day of theDate to {dt.day}\n'
-        f'set hours of theDate to {dt.hour}\n'
-        f'set minutes of theDate to {dt.minute}\n'
-        f'set seconds of theDate to {dt.second}'
-    )
-
-
 def calendar_create_event(title: str, start: str, end: str | None = None,
                           duration_min: int = 60,
                           calendar_name: str | None = None,
                           location: str = "", notes: str = "") -> str:
     s_dt = _parse_dt(start)
     e_dt = _parse_dt(end) if end else s_dt + _dt.timedelta(minutes=duration_min)
+    if not available():
+        return _own_event(title, s_dt, e_dt, location, notes)
     cal = _esc(calendar_name) if calendar_name else ""
     script = (
         'tell application "Calendar"\n'
-        '  set startD to current date\n'
+        '  set startD to current date\n  set day of startD to 1\n'
         f'  set year of startD to {s_dt.year}\n'
         f'  set month of startD to {s_dt.month}\n'
         f'  set day of startD to {s_dt.day}\n'
         f'  set hours of startD to {s_dt.hour}\n'
         f'  set minutes of startD to {s_dt.minute}\n'
         '  set seconds of startD to 0\n'
-        '  set endD to current date\n'
+        '  set endD to current date\n  set day of endD to 1\n'
         f'  set year of endD to {e_dt.year}\n'
         f'  set month of endD to {e_dt.month}\n'
         f'  set day of endD to {e_dt.day}\n'
@@ -128,17 +114,26 @@ def calendar_list_events(days: int = 7, calendar_name: str | None = None) -> lis
     all calendars). Fields: title, start, end, location, calendar."""
     now = _dt.datetime.now()
     end = now + _dt.timedelta(days=max(1, days))
+    if not available():
+        return _own_events(now, end)
     cal_pred = (f'name of theCal is "{_esc(calendar_name)}"'
                 if calendar_name else "true")
     script = (
+        # ISO times: the system's own wording differs by language and no caller can read it.
+        'on two(n)\n  return text -2 thru -1 of ("0" & n)\nend two\n'
+        'on iso(d)\n'
+        '  return ((year of d) as string) & "-" & two((month of d) as integer) & "-" & '
+        'two(day of d) & " " & two(hours of d) & ":" & two(minutes of d)\n'
+        'end iso\n'
+        'set f to character id 31\n'
         'set out to {}\n'
         'tell application "Calendar"\n'
-        '  set startD to current date\n'
+        '  set startD to current date\n  set day of startD to 1\n'
         f'  set year of startD to {now.year}\n'
         f'  set month of startD to {now.month}\n'
         f'  set day of startD to {now.day}\n'
         '  set hours of startD to 0\n  set minutes of startD to 0\n  set seconds of startD to 0\n'
-        '  set endD to current date\n'
+        '  set endD to current date\n  set day of endD to 1\n'
         f'  set year of endD to {end.year}\n'
         f'  set month of endD to {end.month}\n'
         f'  set day of endD to {end.day}\n'
@@ -146,20 +141,23 @@ def calendar_list_events(days: int = 7, calendar_name: str | None = None) -> lis
         '  repeat with theCal in calendars\n'
         f'    if {cal_pred} then\n'
         '      repeat with ev in (every event of theCal whose start date >= startD and start date <= endD)\n'
-        '        set end of out to (summary of ev) & "|" & ((start date of ev) as string) & "|" & ((end date of ev) as string) & "|" & (location of ev) & "|" & (name of theCal)\n'
+        '        set place to location of ev\n'
+        '        if place is missing value then set place to ""\n'
+        '        set end of out to (summary of ev) & f & my iso(start date of ev) & f & '
+        'my iso(end date of ev) & f & place & f & (name of theCal)\n'
         '      end repeat\n'
         '    end if\n'
         '  end repeat\n'
         'end tell\n'
-        'set AppleScript\'s text item delimiters to linefeed\n'
+        'set AppleScript\'s text item delimiters to character id 30\n'
         'set txt to out as text\n'
         'set AppleScript\'s text item delimiters to ""\n'
         'return txt'
     )
     raw = _run(script, timeout=25.0)
     events: list[dict] = []
-    for line in raw.splitlines():
-        parts = line.split("|")
+    for line in raw.split("\x1e"):
+        parts = line.strip("\n").split("\x1f")
         if len(parts) < 5:
             continue
         events.append({
@@ -169,7 +167,24 @@ def calendar_list_events(days: int = 7, calendar_name: str | None = None) -> lis
             "location": parts[3],
             "calendar": parts[4],
         })
-    return events
+    return sorted(events, key=lambda e: e["start"])
+
+
+# Windows and Linux have no calendar that every machine shares, so Jarvis keeps one.
+
+def _own_event(title: str, start: _dt.datetime, end: _dt.datetime, location: str,
+               notes: str) -> str:
+    from core import reminders, when
+    reminders.add(title, start, kind="event", leads="15", ends=end, place=location, notes=notes)
+    return f"Added to Jarvis's own calendar: {title}, {when.say(start)}."
+
+
+def _own_events(start: _dt.datetime, end: _dt.datetime) -> list[dict]:
+    from core import reminders
+    day = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    return [{"title": r["text"], "start": r["due"][:16], "end": (r["ends"] or r["due"])[:16],
+             "location": r["place"], "calendar": "Jarvis"}
+            for r in reminders.events(day, end)]
 
 
 # ── Contacts ─────────────────────────────────────────────────────────────────

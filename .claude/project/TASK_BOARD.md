@@ -15,3 +15,18 @@
 | T10 | solver with sandboxed code | done | A13 |
 | T11 | lasting memory: no loss, archive, fact learning | done | A14 |
 | T8 | independent review, fixes, hand-over | done | A5 A8 |
+
+## Round 2: human needs
+
+| id | task | status | acceptance |
+|----|------|--------|------------|
+| G1 | reminder engine, time parser, background runner | done | A15 A16 A17 |
+| G2 | bills, subscriptions, promises, birthdays announce themselves | done | A18 |
+| G3 | scam check | done | A19 |
+| G4 | file search by name and content | done | A20 |
+| G5 | backup and its check | done | A21 |
+| G6 | activity log and lasting undo | done | A22 |
+| G7 | who is waiting for an answer | done | - |
+| G8 | routines | done | - |
+| G9 | calendar on Windows and Linux | done | A15 |
+| G10 | independent review, fixes, hand-over | done | all |

@@ -13,7 +13,6 @@ regenerated minutes before the meeting without risking a model timeout.
 """
 from __future__ import annotations
 
-import platform
 import re
 from datetime import datetime
 from pathlib import Path
@@ -133,10 +132,7 @@ def _recent_interactions_block(contact: dict, limit: int = 3) -> list[str]:
 
 
 def _collect_events() -> list[dict]:
-    """Pull upcoming calendar events. macOS only in this build — degrades
-    to an empty list elsewhere."""
-    if platform.system() != "Darwin":
-        return []
+    """Upcoming calendar events: the Calendar app on a Mac, Jarvis's own elsewhere."""
     try:
         from actions import _mac_apps as _ap
         return _ap.calendar_list_events(days=7) or []

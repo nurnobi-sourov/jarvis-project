@@ -275,7 +275,8 @@ TOOL = {
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action":      {"type": "STRING", "description": "see docstring"},
+            "action":      {"type": "STRING", "description":
+                            "add_trip | update_trip | set_status | cancel_trip | list_trips | get_trip | upcoming | add_leg | update_leg | delete_leg | list_legs | next_leg | total_cost"},
             "id":          {"type": "INTEGER", "description": "Trip or leg id."},
             "trip_id":     {"type": "INTEGER", "description": "Parent trip id for leg actions."},
             "name":        {"type": "STRING",  "description": "Trip name."},

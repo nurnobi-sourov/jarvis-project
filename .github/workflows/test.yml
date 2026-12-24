@@ -28,15 +28,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-ci.txt
 
-      - name: Run test suite (unit + integration, excluding GUI-dependent tests)
-        run: |
-          python -m pytest tests/ \
-              --ignore=tests/integration \
-              --tb=short
-
-      - name: Run pipeline integration tests
-        run: |
-          python -m pytest tests/integration/ --tb=short
+      - name: Run test suite
+        run: python -m pytest tests/ --tb=short
 
   pc-control:
     # The PC, phone, solver and memory layers on every system Jarvis runs on. The
@@ -69,7 +62,7 @@ jobs:
         if: runner.os != 'Linux'
         run: pip install "pyobjc-framework-Quartz; sys_platform=='darwin'" "pyobjc-framework-Cocoa; sys_platform=='darwin'" "pywinauto; sys_platform=='win32'" "pycaw; sys_platform=='win32'" "comtypes; sys_platform=='win32'"
       - name: Tests
-        run: python -m pytest tests/test_pc.py tests/test_solver.py tests/test_memory.py tests/test_guards.py --tb=short
+        run: python -m pytest tests/test_pc.py tests/test_solver.py tests/test_memory.py tests/test_guards.py tests/test_needs.py --tb=short
       - name: Read this machine's real hardware (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a python -m core.pc.selftest

@@ -6,6 +6,32 @@ The version shows in the window title, header, footer and the
 startup panel line `SYS: JARVIS v<version> (...)`, so a pull can be
 verified before testing. Never reuse a version for a different build.
 
+## v2026.12.24.2 — What people really need: remembering, money, scams, files, trust
+Research and reasons: `.claude/project/reports/human-needs-research.md`.
+- **Reminders** (`core/reminders.py`, `core/when.py`, tool `reminder`): stay until answered,
+  repeat, snooze, list, edit, cancel, warn early, wait for a person, keep a record ("did I take
+  my medicine?"). Times in English, Bengali and Banglish. Missed ones are shown after a power
+  cut, marked as missed. With Jarvis closed, a small background job shows them; Jarvis says so
+  when it adds it, and `background_off` removes it. Fixed: two reminders in one minute
+  overwrote each other.
+- **Bills and promises** speak up by themselves (`core/duties.py`). Fixed: a recurring bill
+  vanished after one payment. New `finance bill_status` answers "did I pay it already?".
+- **Scam check** (`scam_check`): messages, calls and links, offline, with reasons.
+- **File search** by name and by content, over everything, and it says what it did not see.
+- **Backup** (`backup`): copies, compares, keeps older versions, deletes nothing, restores.
+- **Trust**: `activity` shows what Jarvis did and what failed; undo works after a restart and
+  gets files back from the macOS and Linux trash; passwords no longer reach the journal.
+- **Phone** `waiting`: who still waits for an answer. **Routines**: several steps, one name.
+- **Calendar**: works on Windows and Linux; events remind; clashes are named. Fixed: "am I
+  free?" always said free; dates set on the 31st could land in the wrong month.
+- **After an independent review** (20 findings, all fixed, each with a test): "8 am and 8 pm"
+  sets both; "every night at 10" is 10 and not 9; a repeat or a time that is not understood is
+  refused, not set once in silence; a weekly reminder asks until its next time; "done" never
+  closes another reminder or the next dose; undo says "NOT undone" when it was not; a backup that
+  could not open a folder is not "complete"; the search names what it cannot read inside;
+  requests for a code behind a "do not share" are seen.
+- CI: the step for `tests/integration` is gone; that folder no longer exists.
+
 ## v2026.12.24.1 — Whole-computer control, phone control, a problem solver, lasting memory
 - **Computer** (`core/pc/`, tools `pc_info`, `pc_control`): Jarvis reads the real
   displays, phones, keyboards, mice, USB, Bluetooth, sound, disks, windows and apps on

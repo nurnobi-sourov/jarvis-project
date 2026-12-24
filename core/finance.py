@@ -18,7 +18,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterable
 
@@ -316,6 +316,28 @@ def add_subscription(name: str, amount: float, *,
         return int(cur.lastrowid)
 
 
+def roll_subscriptions(today: date | None = None) -> int:
+    """Move charge dates that have passed to the next one. How many moved."""
+    today, moved = today or date.today(), 0
+    for s in active_subscriptions():
+        try:
+            due = date.fromisoformat((s["next_charge"] or "")[:10])
+        except ValueError:
+            continue
+        first, n = due, 0
+        while due < today:
+            n += 1
+            due = first + timedelta(weeks=n) if s["period"] == "weekly" else \
+                _later(first, n * (12 if s["period"] == "yearly" else 1), first.day)
+        if n:
+            with _LOCK:
+                _DB.execute("UPDATE subscriptions SET next_charge=? WHERE id=?",
+                            (due.isoformat(), s["id"]))
+                _DB.commit()
+            moved += 1
+    return moved
+
+
 def cancel_subscription(sub_id: int) -> bool:
     with _LOCK:
         res = _DB.execute(
@@ -421,14 +443,69 @@ def add_bill(name: str, amount: float, due_date: str, *,
         return int(cur.lastrowid)
 
 
-def pay_bill(bill_id: int) -> bool:
+def _later(day: date, months: int, wanted: int) -> date:
+    """`months` later on the wanted day, or that month's last day if it is shorter."""
+    y, m = divmod(day.year * 12 + day.month - 1 + months, 12)
+    while True:
+        try:
+            return date(y, m + 1, wanted)
+        except ValueError:
+            wanted -= 1
+
+
+def pay_bill(bill_id: int) -> str | bool:
+    """Mark it paid. A recurring one comes back for its next period: then that due date
+    is returned. False when it was not open."""
     with _LOCK:
-        res = _DB.execute(
-            "UPDATE bills SET paid=1, paid_at=? WHERE id=? AND paid=0",
-            (_now(), bill_id),
-        )
+        row = _DB.execute("SELECT * FROM bills WHERE id=? AND paid=0", (bill_id,)).fetchone()
+        if not row:
+            return False
+        _DB.execute("UPDATE bills SET paid=1, paid_at=? WHERE id=?", (_now(), bill_id))
+        nxt: str | bool = True
+        kind, _, anchor = (row["recurring"] or "").partition(":")
+        if kind:
+            try:
+                due = date.fromisoformat(row["due_date"][:10])
+            except ValueError:
+                _DB.commit()
+                return True
+            day = int(anchor or due.day)
+            nxt = _later(due, 12 if kind == "yearly" else 1, day).isoformat()
+            _DB.execute(
+                "INSERT INTO bills(name, amount, currency, due_date, recurring, notes, "
+                "created_at) VALUES(?,?,?,?,?,?,?)",
+                (row["name"], row["amount"], row["currency"], nxt,
+                 f"{kind}:{day}" if day > 28 else kind, row["notes"], _now()))
         _DB.commit()
-    return bool(res.rowcount)
+    return nxt
+
+
+def bill_paid(bill_id: int) -> bool:
+    with _LOCK:
+        row = _DB.execute("SELECT paid FROM bills WHERE id=?", (bill_id,)).fetchone()
+    return row is None or bool(row["paid"])
+
+
+def bill_record(name: str, limit: int = 8) -> list[dict]:
+    """Every bill with this name, newest first: the answer to 'did I pay it?'."""
+    with _LOCK:
+        rows = _DB.execute("SELECT * FROM bills WHERE lower(name) LIKE ? "
+                           "ORDER BY due_date DESC LIMIT ?",
+                           (f"%{name.lower().strip()}%", limit)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def usual_currency() -> str:
+    """The currency last used here, else the one of this place."""
+    with _LOCK:
+        row = _DB.execute(
+            "SELECT currency FROM (SELECT currency, created_at FROM expenses UNION ALL "
+            "SELECT currency, created_at FROM bills UNION ALL "
+            "SELECT currency, created_at FROM subscriptions) ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+    if row:
+        return row["currency"]
+    return "BDT" if time.timezone == -21600 else "USD"
 
 
 def upcoming_bills(within_days: int = 14,

@@ -9,7 +9,7 @@ from core.pc import android, operator, ui
 from core.pc.host import fail
 from core.pc.phone_ui import Phone
 
-_READS = {"contacts", "sms", "calls", "notifications", "files"}
+_READS = {"contacts", "sms", "calls", "notifications", "files", "waiting"}
 _SETTINGS = {"wifi", "bluetooth", "mobile_data", "airplane", "dnd", "dark_mode", "location",
              "battery_saver", "auto_rotate", "volume", "brightness"}
 _DIRECT = {"key", "tap", "swipe", "open_app", "close_app", "open_url", "screenshot",
@@ -190,7 +190,8 @@ TOOL = {
         "whole job in any app (\"open YouTube and play X\", \"turn on hotspot\"): Jarvis "
         "sees the phone's controls, taps, types any language, checks the result, and works "
         "on a hidden second screen while the user is using the phone. Also direct: info, "
-        "apps, screen, notifications, sms, calls, contacts, files; open_app, close_app, "
+        "apps, screen, notifications, sms, calls, contacts, files; waiting (who is still "
+        "waiting for the user's answer: texts, missed calls, unread chats); open_app, close_app, "
         "open_url, press, hold, set_text, scroll, key, tap, swipe, screenshot; call, "
         "message, whatsapp; wifi, bluetooth, mobile_data, airplane, dnd, dark_mode, "
         "location, battery_saver, auto_rotate, volume, brightness; alarm, timer; send_file, "

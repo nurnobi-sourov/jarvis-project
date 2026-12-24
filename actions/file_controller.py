@@ -10,7 +10,7 @@ try:
 except ImportError:
     _SEND2TRASH = False
 
-from core.undo import push_undo
+from core.undo import NotUndone, push_undo
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
@@ -65,7 +65,14 @@ def _undo_write(target: Path, previous: str | None):
     return _fn
 
 
-def _restore_from_trash(original: Path) -> str:
+def _back_write(target: Path, previous: str | None) -> dict:
+    """The same as data, for after a restart (see core/undo.py)."""
+    at = str(target.resolve())
+    return {"do": "remove", "at": at} if previous is None else \
+        {"do": "restore", "at": at, "text": previous}
+
+
+def _restore_from_trash(original: Path, inode: int = 0) -> str:
     """Best-effort undelete.
 
     delete_file uses send2trash, which is the right call: the file lands in the
@@ -86,8 +93,8 @@ def _restore_from_trash(original: Path) -> str:
                         return f"'{original.name}' restored from the Recycle Bin."
         except Exception as e:
             print(f"[file] Recycle Bin restore failed: {e}")
-    return (f"'{original.name}' is in the Recycle Bin — I could not pull it back "
-            f"automatically, but it is there and can be restored by hand.")
+    from core.undo import untrash
+    return untrash(original, inode)
 
 
 _SAFE_ROOTS: list[Path] = [
@@ -276,7 +283,8 @@ def create_file(path: str, name: str = "", content: str = "") -> str:
                 previous = None
         target.write_text(content, encoding="utf-8")
         push_undo(f"created {target.name}",
-                  _undo_write(target, previous) if existed else _undo_create(target))
+                  _undo_write(target, previous) if existed else _undo_create(target),
+                  _back_write(target, previous if existed else None))
         return f"File created: {target.name}"
     except Exception as e:
         return f"Could not create file: {e}"
@@ -294,7 +302,8 @@ def create_folder(path: str, name: str = "") -> str:
         # that was already there is not a change, and undoing it would delete a
         # directory the user has had for years.
         if not already:
-            push_undo(f"created folder {target.name}", _undo_create(target))
+            push_undo(f"created folder {target.name}", _undo_create(target),
+                      {"do": "remove", "at": str(target.resolve())})
         return f"Folder created: {target.name}"
     except Exception as e:
         return f"Could not create folder: {e}"
@@ -318,10 +327,12 @@ def delete_file(path: str, name: str = "") -> str:
             return f"Protected directory, cannot delete: {target.name}"
 
         original = target.resolve()
+        inode    = original.stat().st_ino
         result   = _safe_trash(target)
         if result.startswith("Moved to Trash"):
             push_undo(f"deleted {original.name}",
-                      lambda p=original: _restore_from_trash(p))
+                      lambda p=original: _restore_from_trash(p, inode),
+                      {"do": "untrash", "to": str(original), "inode": inode})
         return result
 
     except PermissionError:
@@ -352,7 +363,8 @@ def move_file(path: str, name: str = "", destination: str = "") -> str:
         origin = src.resolve()
         shutil.move(str(src), str(dst))
         push_undo(f"moved {origin.name} to {dst.parent.name}/",
-                  _undo_move(origin, dst.resolve()))
+                  _undo_move(origin, dst.resolve()),
+                  {"do": "move", "at": str(dst.resolve()), "to": str(origin)})
         return f"Moved: {src.name} → {dst.parent.name}/"
 
     except Exception as e:
@@ -394,7 +406,8 @@ def copy_file(path: str, name: str = "", destination: str = "") -> str:
             else:
                 _copy.unlink()
             return f"Removed the copy in {_copy.parent.name}/."
-        push_undo(f"copied {src.name} to {dst.parent.name}/", _undo_copy)
+        push_undo(f"copied {src.name} to {dst.parent.name}/", _undo_copy,
+                  None if _copy.is_dir() else {"do": "remove", "at": str(_copy)})
 
         return f"Copied: {src.name} → {dst.parent.name}/"
 
@@ -420,7 +433,8 @@ def rename_file(path: str, name: str = "", new_name: str = "") -> str:
         old_path = target.resolve()
         target.rename(new_path)
         push_undo(f"renamed {old_path.name} to {new_name}",
-                  _undo_move(old_path, new_path.resolve()))
+                  _undo_move(old_path, new_path.resolve()),
+                  {"do": "move", "at": str(new_path.resolve()), "to": str(old_path)})
         return f"Renamed: {target.name} → {new_name}"
 
     except Exception as e:
@@ -475,7 +489,8 @@ def write_file(path: str, name: str = "", content: str = "",
 
         action = "Appended to" if append else "Written to"
         if undoable:
-            push_undo(f"wrote to {target.name}", _undo_write(target, previous))
+            push_undo(f"wrote to {target.name}", _undo_write(target, previous),
+                      _back_write(target, previous))
             return f"{action}: {target.name}"
         return (f"{action}: {target.name}. "
                 f"(Too large to keep a copy of the old contents, so this one "
@@ -484,44 +499,42 @@ def write_file(path: str, name: str = "", content: str = "",
         return f"Could not write file: {e}"
 
 
-def find_files(name: str = "", extension: str = "",
-               path: str = "home", max_results: int = 20) -> str:
-    try:
-        search_path = _resolve_path(path)
-        if not _is_safe_path(search_path):
-            return f"Access denied: {search_path}"
-        if not search_path.exists():
-            return f"Search path not found: {path}"
-
-        results    = []
-        dir_count  = 0
-        max_dirs   = 500  # performance + safety limit
-
-        for item in search_path.rglob("*"):
-            if item.is_dir():
-                dir_count += 1
-                if dir_count > max_dirs:
-                    break
-                continue
-            if not item.is_file():
-                continue
-            if extension and item.suffix.lower() != extension.lower():
-                continue
-            if name and name.lower() not in item.name.lower():
-                continue
-            size = _format_size(item.stat().st_size)
-            results.append(f"📄 {item.name} ({size}) — {item.parent}")
-            if len(results) >= max_results:
-                break
-
-        if not results:
-            query = name or extension or "files"
-            return f"No {query} found in {search_path.name}/"
-
-        return f"Found {len(results)} file(s):\n" + "\n".join(results)
-
-    except Exception as e:
-        return f"Search error: {e}"
+def find_files(name: str = "", extension: str = "", path: str = "home",
+               max_results: int = 20, content: str = "", days: int = 0) -> str:
+    """By name, by the words inside, by age. Says so when it did not see everything."""
+    from core import find
+    root = _resolve_path(path)
+    if not _is_safe_path(root):
+        return f"Access denied: {root}"
+    if not root.exists():
+        return f"Search path not found: {path}"
+    if not (name or extension or content or days):
+        return "Say what to look for: a name, words inside the file, a type or an age in days."
+    got, note = find.search(name, content, extension, root, days, max_results), ""
+    if name and content and not got.files:       # the name is often only a guess
+        got = find.search("", content, extension, root, days, max_results)
+        note = f"No file has that name; these hold the words '{content}'. "
+        if not got.files:
+            got = find.search(name, "", extension, root, days, max_results)
+            note = f"No file holds those words; these are only named like '{name}'. "
+    asked = " ".join(x for x in (f"named '{name}'" if name else "",
+                                 f"with '{content}' in it" if content else "",
+                                 f"of type {extension}" if extension else "",
+                                 f"from the last {days} days" if days else "") if x)
+    limits = ("\nNOT everywhere was searched: " + "; ".join(got.unseen) + "."
+              if got.unseen else "")
+    if not got.files:
+        skipped = " Hidden, system and program folders are left out."
+        return (f"No file {asked} in the {got.folders} folders searched under {root.name}/."
+                f"{skipped}{limits}")
+    rows = []
+    for p in got.files:
+        info = p.stat()
+        rows.append(f"📄 {p.name} ({_format_size(info.st_size)}, "
+                    f"{datetime.fromtimestamp(info.st_mtime):%d %b %Y}) — {p.parent}")
+    more = f", here are {len(rows)}" if got.total > len(rows) else ""
+    return (f"{note}Found {got.total} file(s){'' if note else ' ' + asked}{more}:\n"
+            + "\n".join(rows) + limits)
 
 
 def get_largest_files(path: str = "downloads", count: int = 10) -> str:
@@ -638,6 +651,9 @@ def organize_desktop() -> str:
                             folder.rmdir()
                     except Exception:
                         pass
+                if restored < len(entries):
+                    raise NotUndone(f"Only {restored} of {len(entries)} files could be put back on "
+                                    "the desktop.")
                 return f"{restored} file(s) put back on the desktop."
             push_undo(f"organized the desktop ({len(journal)} files)", _undo_organize)
 
@@ -737,8 +753,10 @@ def file_controller(
             return find_files(
                 name=name or params.get("name", ""),
                 extension=params.get("extension", ""),
-                path=path,
+                path=params.get("path") or "home",
                 max_results=min(int(params.get("max_results", 20)), 50),
+                content=params.get("content", ""),
+                days=int(params.get("days") or 0),
             )
 
         elif action == "largest":
@@ -766,7 +784,7 @@ def file_controller(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "file_controller",
-    "description": "Manages files and folders: list, create, delete, move, copy, rename, read, write, find, disk usage.",
+    "description": "Manages files and folders: list, create, delete, move, copy, rename, read, write, find (by name or by the words inside), disk usage.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
@@ -788,15 +806,19 @@ TOOL = {
             },
             "content": {
                 "type": "STRING",
-                "description": "Content for create_file/write"
+                "description": "Content for create_file/write. For find: words that are IN the file (documents, PDFs, sheets, slides, text)"
             },
             "name": {
                 "type": "STRING",
-                "description": "File name to search for"
+                "description": "File name. For find: any part of the name, in any order"
             },
             "extension": {
                 "type": "STRING",
                 "description": "File extension to search (e.g. .pdf)"
+            },
+            "days": {
+                "type": "INTEGER",
+                "description": "find: only files changed in the last N days"
             },
             "count": {
                 "type": "INTEGER",

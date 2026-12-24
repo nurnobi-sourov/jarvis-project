@@ -7,6 +7,7 @@ anything the user explicitly wants protected via the trust-me flow.
 """
 from __future__ import annotations
 
+import datetime as _dt
 from pathlib import Path
 from typing import Any
 
@@ -90,10 +91,10 @@ def finance(
             category=str(p.get("category") or "misc"),
             merchant=p.get("merchant") or None,
             date=p.get("date") or None,
-            currency=str(p.get("currency") or "USD"),
+            currency=str(p.get("currency") or _fin.usual_currency()),
             notes=p.get("notes") or None,
         )
-        return f"Logged expense #{eid}: {_fmt_money(amt, (p.get('currency') or 'USD').upper())}."
+        return f"Logged expense #{eid}: {_fmt_money(amt, (p.get('currency') or _fin.usual_currency()).upper())}."
 
     if action == "list_expenses":
         rows = _fin.list_expenses(
@@ -142,10 +143,10 @@ def finance(
             number=p.get("number") or None,
             issue_date=p.get("issue_date") or None,
             due_date=p.get("due_date") or None,
-            currency=str(p.get("currency") or "USD"),
+            currency=str(p.get("currency") or _fin.usual_currency()),
             notes=p.get("notes") or None,
         )
-        return f"Invoice #{iid} for {client}: {_fmt_money(amt, (p.get('currency') or 'USD').upper())}."
+        return f"Invoice #{iid} for {client}: {_fmt_money(amt, (p.get('currency') or _fin.usual_currency()).upper())}."
 
     if action == "invoice_status":
         iid = _int(p.get("id"))
@@ -178,12 +179,12 @@ def finance(
                 name, amt,
                 period=str(p.get("period") or "monthly"),
                 next_charge=p.get("next_charge") or None,
-                currency=str(p.get("currency") or "USD"),
+                currency=str(p.get("currency") or _fin.usual_currency()),
                 notes=p.get("notes") or None,
             )
         except ValueError as e:
             return f"finance add_subscription: {e}"
-        return f"Subscription #{sid}: {name} — {_fmt_money(amt, (p.get('currency') or 'USD').upper())}/{p.get('period') or 'monthly'}."
+        return f"Subscription #{sid}: {name} — {_fmt_money(amt, (p.get('currency') or _fin.usual_currency()).upper())}/{p.get('period') or 'monthly'}."
 
     if action == "cancel_subscription":
         sid = _int(p.get("id"))
@@ -220,9 +221,9 @@ def finance(
         bid = _fin.set_budget(
             cat, amt,
             period=str(p.get("period") or "monthly"),
-            currency=str(p.get("currency") or "USD"),
+            currency=str(p.get("currency") or _fin.usual_currency()),
         )
-        return f"Budget set #{bid}: {cat} {_fmt_money(amt, (p.get('currency') or 'USD').upper())}/{p.get('period') or 'monthly'}."
+        return f"Budget set #{bid}: {cat} {_fmt_money(amt, (p.get('currency') or _fin.usual_currency()).upper())}/{p.get('period') or 'monthly'}."
 
     if action == "list_budgets":
         rows = _fin.list_budgets()
@@ -257,23 +258,49 @@ def finance(
         if not name or amt is None or not due:
             return "finance add_bill: provide 'name', numeric 'amount', 'due_date'."
         try:
+            due = _dt.date.fromisoformat(due).isoformat()
+        except ValueError:
+            from core import when
+            try:
+                got = when.parse(due)
+            except ValueError as e:
+                return f"finance add_bill: {e}."
+            if got is None:
+                return "finance add_bill: give 'due_date' as YYYY-MM-DD."
+            due = f"{got.due:%Y-%m-%d}"
+        try:
             bid = _fin.add_bill(
                 name, amt, due,
-                currency=str(p.get("currency") or "USD"),
+                currency=str(p.get("currency") or _fin.usual_currency()),
                 recurring=p.get("recurring") or None,
                 notes=p.get("notes") or None,
             )
         except ValueError as e:
             return f"finance add_bill: {e}"
-        return f"Bill #{bid}: {name} — {_fmt_money(amt, (p.get('currency') or 'USD').upper())} due {due}."
+        return f"Bill #{bid}: {name} — {_fmt_money(amt, (p.get('currency') or _fin.usual_currency()).upper())} due {due}."
 
     if action == "pay_bill":
         bid = _int(p.get("id"))
         if bid is None:
             return "finance pay_bill: provide numeric 'id'."
-        return (f"Marked bill #{bid} paid."
-                if _fin.pay_bill(bid)
-                else f"Bill #{bid} not found or already paid.")
+        nxt = _fin.pay_bill(bid)
+        if not nxt:
+            return f"Bill #{bid} not found or already paid."
+        return f"Marked bill #{bid} paid." + (
+            f" The next one is due {nxt}." if isinstance(nxt, str) else "")
+
+    if action == "bill_status":
+        name = str(p.get("name") or "").strip()
+        rows = _fin.bill_record(name) if name else []
+        if not rows:
+            return (f"No bill called '{name}' is on record. That does not mean it was paid or "
+                    "unpaid: say so." if name else "finance bill_status: provide 'name'.")
+        return "From the record:\n" + "\n".join(
+            f"  #{r['id']} {r['name']} {_fmt_money(float(r['amount']), r['currency'])} due "
+            f"{r['due_date']}: " + (
+                "PAID on " + _dt.datetime.fromtimestamp(r["paid_at"]).strftime("%Y-%m-%d %H:%M")
+                if r["paid"] and r["paid_at"] else "paid" if r["paid"] else "NOT paid")
+            for r in rows)
 
     if action == "upcoming_bills":
         days = _int(p.get("within_days"), 14) or 14
@@ -321,8 +348,10 @@ TOOL = {
         "budgets, bills, receipts. Local DB only — JARVIS never moves "
         "money. Use 'add_expense' every time the user mentions a "
         "purchase ('I spent $40 on lunch'). Use 'add_subscription' when "
-        "they name a recurring service. Use 'add_bill' for one-off "
-        "payments with a due date. Use 'set_budget' then 'budget_status' "
+        "they name a recurring service. Use 'add_bill' for payments "
+        "with a due date (recurring=monthly brings the next one back "
+        "after 'pay_bill'); Jarvis reminds two days before and on the "
+        "day by itself. Use 'bill_status' for 'did I pay it already?'. Use 'set_budget' then 'budget_status' "
         "to answer 'am I under budget this month?'. Use 'monthly_summary' "
         "for a spending breakdown. Multi-currency: amounts stay in their "
         "declared currency; no conversion is done."
@@ -330,10 +359,16 @@ TOOL = {
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action":            {"type": "STRING", "description": "see docstring"},
+            "action":            {"type": "STRING", "description":
+                                  "add_expense | list_expenses | delete_expense | monthly_summary | "
+                                  "add_invoice | invoice_status | list_invoices | "
+                                  "add_subscription | cancel_subscription | list_subscriptions | "
+                                  "subscription_cost | set_budget | list_budgets | budget_status | "
+                                  "add_bill | pay_bill | bill_status | upcoming_bills | "
+                                  "add_receipt | link_receipt"},
             "id":                {"type": "INTEGER", "description": "Row id (expense/invoice/subscription/bill/receipt)."},
             "amount":            {"type": "NUMBER", "description": "Amount value."},
-            "currency":          {"type": "STRING", "description": "ISO currency code (default USD)."},
+            "currency":          {"type": "STRING", "description": "ISO currency code (default: the one last used)."},
             "category":          {"type": "STRING", "description": "Expense category (food, travel, tools…)."},
             "merchant":          {"type": "STRING", "description": "Merchant or payee."},
             "date":              {"type": "STRING", "description": "YYYY-MM-DD."},

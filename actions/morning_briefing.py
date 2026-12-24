@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
-import platform
 from pathlib import Path
 from typing import Any
 
@@ -63,8 +62,6 @@ def _ensure_stores() -> None:
 # ── Section builders ─────────────────────────────────────────────────────────
 
 def _section_schedule(days: int = 1) -> list[str]:
-    if platform.system() != "Darwin":
-        return []
     try:
         from actions import _mac_apps as _ap
         events = _ap.calendar_list_events(days=days) or []

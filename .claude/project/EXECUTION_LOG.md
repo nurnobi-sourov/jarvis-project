@@ -7,3 +7,7 @@ Append-only. One entry per phase outcome or gate result.
   phone job 137*24 verified, replayed without model in 14.9 s; TextEdit Bengali job verified in 18.1 s;
   QR code made and read back; newest Python version found on python.org.
   Not run: Windows, Linux (CI on push), sending a real message or call, the full voice app.
+- 2026-12-24 G1-G10 (v2026.12.24.2): needs research, build, independent review (20 findings), all fixed.
+  Gate: 524 tests pass on macOS, 1 skipped (Windows CI only). The reminder loop of main.py was driven
+  with a broken item between good ones. Not run: installing the background job for real, Windows,
+  Linux, a phone, the real Calendar app, a backup to a USB disk, the full voice app.

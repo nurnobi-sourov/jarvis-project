@@ -26,3 +26,12 @@ Rules
 | Audio | CoreAudio (ctypes) | pycaw | pactl |
 | Any app's UI | AX API | pywinauto UIA | AT-SPI |
 | Phones | adb | adb | adb |
+
+## Round 2: daily life
+- `core/when.py` words to time (English, Bengali, Banglish); used by reminders, bills,
+  promises, routines and the calendar.
+- `core/reminders.py` store, repeats, window, stand-in; `core/reminders_job.py` launchd,
+  Task Scheduler, systemd or cron; `core/duties.py` bills, promises, birthdays.
+- `core/scam.py`, `core/find.py`, `core/backup.py`: no model, no network.
+- `core/undo.py` keeps file reversals as data in `~/.jarvis/undo.json` for a week.
+- `main.py::_run_reminders` runs for the whole life of the program, session or not.

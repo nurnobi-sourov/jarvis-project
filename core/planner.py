@@ -97,7 +97,7 @@ _CORE_TOOLS = {
     "screen_process", "send_message", "todo", "reminder",
     "work_product", "business_ops", "mac_ops", "comms_draft", "data_ops",
     "self_diagnose", "pc_info", "pc_control", "pc_operator",
-    "phone", "solve", "memory",
+    "phone", "solve", "memory", "activity", "routine", "scam_check", "backup",
 }
 _STOP = {"the", "a", "an", "to", "of", "in", "on", "for", "and", "or",
          "my", "me", "please", "jarvis", "koro", "kore", "dao", "ta", "te"}

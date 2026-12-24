@@ -396,6 +396,35 @@ _CLAUSE_SPLIT = re.compile(
 )
 
 
+def _said_time(text: str, now: datetime | None):
+    from core import when
+    try:
+        return when.parse(text, now)
+    except ValueError:
+        return None
+
+
+# "ami kal ammu ke call korbo": the speaker, and at the end a verb in the first person future.
+_BN_ME = re.compile(r"(?<![^\s,])(?:ami|amra|আমি|আমরা)(?![^\s,])", re.IGNORECASE)
+_BN_WILL = re.compile(r"(?:\w{2,}bo|[\u0980-\u09ff]{2,}(?:ব|বো))$", re.IGNORECASE)
+_BN_ASKS = re.compile(r"(?<!\S)(?:ki|kibhabe|kivabe|keno|kothay|kokhon|kemne|jodi|"
+                      r"কি|কী|কিভাবে|কীভাবে|কেন|কোথায়|কখন|যদি)(?!\S)", re.IGNORECASE)
+
+
+def _bengali_promises(text: str, now: datetime | None) -> list[Extracted]:
+    out = []
+    for part in re.split(r"[.!;।\n]+", text):
+        part = part.strip()
+        if part.endswith("?") or not _BN_ME.search(part) or not _BN_WILL.search(part) \
+                or _BN_ASKS.search(part):
+            continue
+        said = _said_time(part, now)
+        action = _BN_ME.sub("", said.rest if said else part, count=1)
+        out.append(Extracted(" ".join(action.split()).strip(" ,"),
+                             said.due.timestamp() if said else None, part if said else None))
+    return out
+
+
 def extract_from_text(text: str,
                       now: datetime | None = None) -> list[Extracted]:
     """Return every commitment-shaped claim in ``text``. Deliberately
@@ -418,11 +447,15 @@ def extract_from_text(text: str,
             action = re.sub(r"\b(for sure|really|just|probably|maybe)\b",
                             "", action, flags=re.IGNORECASE).strip()
             cleaned, due_ts, due_phrase = _parse_action_due(action, now=now)
+            said = _said_time(action, now)
+            if said and said.timed:              # "at 5pm" is not nine in the morning
+                cleaned, due_ts = said.rest, said.due.timestamp()
+                due_phrase = due_phrase or action
             if not cleaned:
                 continue
             results.append(Extracted(text=cleaned, due_ts=due_ts,
                                      due_text=due_phrase))
-    return results
+    return results or _bengali_promises(text, now)
 
 
 def extract_and_store(text: str, *,

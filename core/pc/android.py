@@ -354,6 +354,75 @@ def notifications(serial: str) -> list[dict]:
     return out
 
 
+_CHATS = {"com.whatsapp": "WhatsApp", "com.whatsapp.w4b": "WhatsApp", "org.telegram.messenger":
+          "Telegram", "com.facebook.orca": "Messenger", "com.imo.android.imoim": "imo",
+          "com.viber.voip": "Viber", "org.thoughtcrime.securesms": "Signal",
+          "com.instagram.android": "Instagram", "com.discord": "Discord"}
+
+
+def _tail(number: str) -> str:
+    """The digits that stay the same with and without a country code."""
+    return re.sub(r"\D", "", number)[-10:]
+
+
+def unanswered(texts: list[dict], calls: list[dict], shade: list[dict], names: dict[str, str],
+               now: float, days: int = 7) -> list[tuple[float, str]]:
+    """(since, line) for everyone whose last word had no answer, longest wait first."""
+    since, out = (now - days * 86400) * 1000, []
+    last: dict[str, dict] = {}
+    for r in sorted(texts, key=lambda r: int(r["date"] or 0)):
+        last[_tail(r["address"])] = r
+    talked: dict[str, int] = {}
+    for c in calls:
+        if c["type"] == "2" or c["type"] == "1":
+            talked[_tail(c["number"])] = max(talked.get(_tail(c["number"]), 0), int(c["date"]))
+    for who, r in last.items():
+        # Companies write from a name or a short number; nobody waits there.
+        if r["type"] != "1" or len(who) < 10 or int(r["date"]) < since \
+                or talked.get(who, 0) > int(r["date"]):
+            continue
+        out.append((int(r["date"]) / 1000, f"{names.get(who, r['address'])} (SMS): "
+                                           f"{' '.join(r['body'].split())[:120]}"))
+    missed: dict[str, list[int]] = {}
+    for c in calls:
+        who, at = _tail(c["number"]), int(c["date"])
+        if c["type"] in ("3", "5") and len(who) >= 10 and at >= since \
+                and talked.get(who, 0) < at and not (
+                    last.get(who, {}).get("type") == "2" and int(last[who]["date"]) > at):
+            missed.setdefault(who, []).append(at)
+    for who, ats in missed.items():
+        times = f", {len(ats)} times" if len(ats) > 1 else ""
+        out.append((max(ats) / 1000, f"{names.get(who, who)} (missed call{times})"))
+    for n in shade:
+        if n["app"] in _CHATS and n["title"] and n["title"].lower() != _CHATS[n["app"]].lower():
+            out.append((now, f"{n['title']} ({_CHATS[n['app']]}, unread): {n['text'][:120]}"))
+    return sorted(out)
+
+
+def _waiting(serial: str) -> str:
+    texts = _rows(serial, "content://sms", "address:date:type:body", "date DESC LIMIT 500")
+    calls = _rows(serial, "content://call_log/calls", "number:type:date", "date DESC LIMIT 300")
+    names = {_tail(number): name for name, number in contacts(serial)}
+    got = unanswered(texts, calls, notifications(serial), names, time.time())
+    limits = ("\n(Chat apps show only what is still unread in the notification shade; a chat that "
+              "was opened but not answered is not visible to me.)")
+    if not got:
+        return "Nobody is waiting in SMS, calls or unread chats of the last 7 days." + limits
+    return f"{len(got)} waiting for an answer, longest first:\n" + "\n".join(
+        f"{time.strftime('%a %d %b %H:%M', time.localtime(at))} {text}" for at, text in got[:25]
+    ) + limits
+
+
+def notify(text: str) -> bool:
+    """Show a line in the shade of every connected phone. Whether one took it."""
+    took = False
+    for d in one_each(devices()):
+        if d["state"] == "ready to control":
+            took |= _sh(d["serial"], "cmd", "notification", "post", "-S", "bigtext", "-t",
+                        "Jarvis", "jarvis-reminder", text, timeout=8).ok
+    return took
+
+
 def read(what: str, which: str = "", query: str = "", count: int = 10) -> str:
     serial, err = _target(which)
     if err:
@@ -365,6 +434,8 @@ def read(what: str, which: str = "", query: str = "", count: int = 10) -> str:
 
 
 def _read(serial: str, what: str, query: str, count: int) -> str:
+    if what == "waiting":
+        return _waiting(serial)
     if what == "contacts":
         got = contacts(serial, query)
         if not got and query:

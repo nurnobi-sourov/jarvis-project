@@ -393,14 +393,16 @@ def _file(run: _Run, raw: str) -> tuple[Path | None, str]:
 # What may run without a yes. Everything not named here asks: a new tool, a
 # plugin or an MCP server is unknown until the owner has seen the call.
 _LOOKS = {"web_search", "research", "weather_report", "timezone", "pc_info", "grounded",
-          "flight_finder", "net_monitor", "market_research", "decide"}
+          "flight_finder", "net_monitor", "market_research", "decide", "scam_check", "activity"}
 _LOOKS_AT = {
     "memory": {"search", "day", "status"}, "calendar_manager": {"list"},
     "contacts_manager": {"search", ""}, "email_manager": {"list", "read"},
     "file_controller": {"list", "find", "largest", "disk_usage", "info"},
     "browser_control": {"get_text", "get_url", "get_state", "list_tabs", "scroll"},
     "crm": {"list_contacts", "search", "recent"}, "todo": {"list", "search", "lists"},
+    "reminder": {"list", "history"}, "backup": {"status", ""}, "routine": {"list"},
     "phone": {"info", "apps", "screen", "contacts", "sms", "calls", "notifications", "files",
+              "waiting",
               "screenshot", "scroll"}}
 # These change things, but each holds its own risky steps behind the same yes.
 _GATED = {"pc_control", "pc_operator", "phone"}

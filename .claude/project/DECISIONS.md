@@ -43,3 +43,32 @@ compared again after the yes; any difference voids it.
 ## 11. Two independent reviews (same model family)
 Security and correctness reviewers worked without seeing each other. All 12 and all 15
 findings were fixed with regression tests. Same-model review is weaker than cross-provider.
+
+## 12. Reminders live in one file that also runs alone
+`core/reminders.py` uses the standard library only. The system starts a copy of it from
+`~/.jarvis/reminders` every minute when Jarvis is closed (macOS keeps background jobs out of
+the Desktop, where the project is). Both claim a reminder in the database, so it shows once.
+
+## 13. Enter means Later
+The window can appear while the owner is typing. A stray key may postpone, never confirm.
+
+## 14. The background job is the owner's choice
+It is added only when the owner sets a reminder, Jarvis says so, and `background_off` lasts.
+
+## 15. Stores do not announce, `core/duties.py` does
+Bills, promises and birthdays stay where they are and are mirrored as reminders by key.
+
+## 16. Never "safe", never "not there", never "free" without having looked
+Scam check, file search and calendar each name what they could not see.
+
+## 17. What was not understood is said, not dropped
+`when.parse` returns the time words it could not use (`left`) and every further clock time
+(`more`). The reminder tool refuses such a request: one lost dose is worse than one question.
+
+## 18. Done belongs to one occurrence
+It moves the reminder to the time after the one answered, not to the next one after now. If an
+earlier time was never answered, Jarvis asks which of the two is meant.
+
+## 19. Round 2 had one independent reviewer (same model family)
+20 findings, all fixed with regression tests. One stated cause was wrong ("at" is also Banglish
+for eight); the finding was right. Weaker than a review by another provider.

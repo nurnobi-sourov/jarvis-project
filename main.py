@@ -43,7 +43,7 @@ import time
 import json
 import sys
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import sounddevice as sd
@@ -89,6 +89,7 @@ from core                      import journal as agent_journal
 from core                      import reflection as agent_reflection
 from core                      import vectors as agent_vectors
 from core                      import session_store as agent_session
+from core                      import duties, reminders, reminders_job
 from memory                    import learn as memory_learn
 from core.mcp_client            import MCPRegistry
 from core.worker               import TaskWorker
@@ -1588,6 +1589,7 @@ class JarvisLive:
             "profile; 'Khalid Farhan' is a reference creator he follows; "
             "Meta Ads account 'কবিতা' is his. These are THIS user's "
             "facts, not defaults for anyone else.\n")
+        _dynamic += self._reminder_context()
         _convo = "" if getattr(self, "_resume_handle", None) else recent_ctx
         _assembled = _ctx_assemble(sys_prompt, _dynamic, _convo,
                                    now_str=time_ctx)
@@ -2055,7 +2057,7 @@ class JarvisLive:
             except Exception:
                 pass
 
-        print(f"[JARVIS] 🔧 {name}  {args}")
+        print(f"[JARVIS] 🔧 {name}  {agent_journal.hide(args)}")
         try:
             agent_journal.write("voice_tool_call", tool=name, args=args)
         except Exception:
@@ -2414,6 +2416,10 @@ class JarvisLive:
                         await asyncio.sleep(1.5)
                         agent_session.clear_handle()
                         import os as _os
+                        try:
+                            reminders.rest()          # the background job takes over at once
+                        except Exception:
+                            pass
                         _os._exit(0)
                     asyncio.create_task(_do_shutdown())
 
@@ -2469,6 +2475,7 @@ class JarvisLive:
         except Exception:
             pass
 
+        result = f"{result}{self._to_bring_up(name, args)}"
         print(f"[JARVIS] 📤 {name} → {str(result)[:80]}")
         try:
             agent_journal.write("voice_tool_result",
@@ -3879,6 +3886,89 @@ class JarvisLive:
             except Exception as e:
                 print(f"[Proactive] ⚠️ {e}")
 
+    # ── Reminders ───────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _reminder_context() -> str:
+        """What the next day holds, so that the model knows without a tool call."""
+        try:
+            soon = f"{datetime.now() + timedelta(hours=24):%Y-%m-%d %H:%M:%S}"
+            rows = [r for r in reminders.listing() if r["due"] and r["due"] <= soon][:8]
+            old = reminders.listing("unanswered")[-3:]
+        except Exception as e:
+            print(f"[Reminders] {e}")
+            return ""
+        out = [f"- #{r['id']} {r['due'][:16]} {r['text'][:100]}" for r in rows]
+        out += [f"- #{r['id']} never answered: {r['text'][:100]}" for r in old]
+        return "\n[REMINDERS, NEXT 24 HOURS — mention only when it fits]\n" + "\n".join(out) + \
+            "\n" if out else ""
+
+    async def _run_reminders(self) -> None:
+        """Show what is due. Runs as long as the program does, with or without a
+        connection; when the program is closed, core/reminders_job.py takes over."""
+        gathered = -1e9
+        while True:
+            try:
+                await asyncio.to_thread(reminders.beat)
+                if time.monotonic() - gathered > 600:
+                    gathered = time.monotonic()
+                    await asyncio.to_thread(duties.gather)
+                    await asyncio.to_thread(reminders_job.refresh)
+                for item in await asyncio.to_thread(reminders.claim):
+                    try:                          # one that fails must not take the others along
+                        self._deliver_reminder(item)
+                    except Exception as e:
+                        print(f"[Reminders] #{item['id']}: {e}")
+                        threading.Thread(target=reminders.show, args=(item,), daemon=True).start()
+            except Exception as e:
+                print(f"[Reminders] {e}")
+            await asyncio.sleep(5)
+
+    def _deliver_reminder(self, item: dict) -> None:
+        text = reminders.line(item)
+        self.ui.write_log(f"SYS: ⏰ {text}")
+        if item["kind"] == "routine" and not item["early"] and self.session:
+            from actions.routine import orders
+            todo = orders(item["text"])
+            if todo and item["late"] > 30:        # the morning routine is not for the evening
+                self.wake(reason="routine")
+                self.plugin_say(
+                    f"[REMINDER #{item['id']}] The routine '{item['text']}' was due at "
+                    f"{item['due'][:16]} and did not run. Ask the user whether to run it now; if "
+                    "yes: routine(action='run'). Do not run it before that.", internal=True)
+            elif todo:
+                self.wake(reason="routine")
+                self.plugin_say(f"[ROUTINE] {todo}", internal=True)
+            return
+        threading.Thread(target=reminders.show, args=(item,), daemon=True).start()
+        if not item["first"] and item["kind"] != "must":
+            return                                    # the window is enough the second time
+        from core.pc import android
+        threading.Thread(target=lambda: android.notify(text), daemon=True).start()
+        if self.session:
+            self.wake(reason="reminder")
+            self.plugin_say(
+                f"[REMINDER #{item['id']}] {text}\nSay this to the user now, in one short "
+                f"sentence in their language. If they say it is done: reminder(action='done', "
+                f"id={item['id']}). If later: reminder(action='snooze', id={item['id']}, "
+                "when=...). Only their answer counts as done.", internal=True)
+
+    @staticmethod
+    def _to_bring_up(tool: str, args: dict) -> str:
+        """Reminders that wait for a person, when that person comes up."""
+        if tool not in ("send_message", "phone", "email_manager", "meeting_prep",
+                        "contacts_manager", "comms_draft", "crm"):
+            return ""
+        said = " ".join(str(args.get(k) or "") for k in
+                        ("receiver", "to", "name", "attendees", "contact", "title", "query"))
+        try:
+            rows = reminders.for_person(said)
+        except Exception:
+            return ""
+        return "" if not rows else "\n[REMEMBER] The user wanted to bring this up now: " + \
+            "; ".join(f"#{r['id']} {r['text']} (with {r['person']})" for r in rows[:5]) + \
+            ". Tell them."
+
     # ── Phone audio relay ────────────────────────────────────────────────────────
 
     async def _relay_phone_audio(self) -> None:
@@ -3969,6 +4059,8 @@ class JarvisLive:
         # Enumerate audio devices off-thread. The settings drawer must never pay
         # for host-API enumeration on the Qt thread.
         audio_devices.prefetch()
+
+        self._reminder_loop = asyncio.create_task(self._run_reminders())
 
         # Start dashboard (optional — needs: pip install fastapi "uvicorn[standard]" cryptography)
         try:

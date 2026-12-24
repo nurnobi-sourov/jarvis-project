@@ -74,6 +74,8 @@ _LVL1_READ_ONLY = frozenset({
     # pc_control and pc_operator hold their own risky steps behind core/confirm,
     # by what is pressed; gating the whole tool here would ask twice.
     "pc_info", "pc_control", "pc_operator", "phone", "solve", "memory",
+    # Local, and undone by saying so; a copy never replaces or deletes anything.
+    "reminder", "routine", "backup", "scam_check", "activity",
 })
 
 _LVL3_IRREVERSIBLE = frozenset({

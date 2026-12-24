@@ -6,7 +6,7 @@ header badge, footer, and the startup panel line, so the user can
 verify a pull actually took effect before testing. Never reuse a
 version number for a different build.
 """
-JARVIS_VERSION = "2026.12.24.1"
+JARVIS_VERSION = "2026.12.24.2"
 BUILD_NAME = ("whole-computer control + phone control + problem solver + "
               "lasting memory")
 CAPABILITIES = ("intent, notify, autonomous, relevance-guard, "

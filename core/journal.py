@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,33 @@ def _today_path() -> Path:
     return _DIR / f"{_dt.date.today().isoformat()}.jsonl"
 
 
+_SECRET = re.compile(r"passw(?:or)?d|passcode|passphrase|পাসওয়ার্ড|ওটিপি|গোপন|"
+                     r"\b(?:pass|pwd|secret|token|api ?key|otp|pin|cvv|cvc|card ?(?:number|no)|পিন)\b")
+_VALUES = {"text", "value", "content", "input", "keys", "query"}
+
+
+def _is_secret(name: Any) -> bool:
+    """userPassword, #password, input[name=otp], "Your PIN": a name for something secret."""
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(name))
+    return bool(_SECRET.search(re.sub(r"[^a-z0-9\u0980-\u09ff]+", " ", words.lower())))
+
+
+def hide(value: Any) -> Any:
+    """The same data without passwords and codes, fit for a log."""
+    if isinstance(value, dict):
+        # {"text": "...", "description": "password field"}: a neighbour says what it is.
+        told = any(isinstance(v, str) and len(v) < 200 and str(k).lower() not in _VALUES
+                   and _is_secret(v) for k, v in value.items())
+        return {k: "(hidden)" if v and (_is_secret(k) or told and str(k).lower() in _VALUES)
+                else hide(v) for k, v in value.items()}
+    if isinstance(value, str) and value.lstrip()[:1] in ("{", "["):
+        try:
+            return json.dumps(hide(json.loads(value)), ensure_ascii=False)
+        except ValueError:
+            return value
+    return [hide(v) for v in value] if isinstance(value, (list, tuple)) else value
+
+
 def write(event: str, **fields: Any) -> None:
     """Record one event. `event` is a short label; `fields` carries data.
     Never raises — a journal error must not kill the agent loop."""
@@ -37,7 +65,7 @@ def write(event: str, **fields: Any) -> None:
         return
     try:
         rec = {"ts": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
-               "event": event, **fields}
+               "event": event, **hide(fields)}
         with _LOCK:
             with _today_path().open("a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")

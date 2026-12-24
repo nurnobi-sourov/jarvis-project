@@ -65,7 +65,12 @@ def _parse_due(raw: Any) -> float | None:
             return _dt.datetime.strptime(s, fmt).timestamp()
         except ValueError:
             continue
-    return None
+    from core import when
+    try:
+        got = when.parse(s)
+    except ValueError:
+        return None
+    return got.due.timestamp() if got else None
 
 
 def commitments(

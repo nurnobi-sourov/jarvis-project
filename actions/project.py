@@ -269,7 +269,8 @@ TOOL = {
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action":       {"type": "STRING", "description": "see docstring"},
+            "action":       {"type": "STRING", "description":
+                            "add | update | set_status | list | get | search | add_milestone | milestone_status | list_milestones | add_task | task_status | list_tasks | summary"},
             "id":           {"type": "INTEGER", "description": "Row id (project/milestone/task depending on action)."},
             "project_id":   {"type": "INTEGER", "description": "Parent project id for milestones/tasks."},
             "milestone_id": {"type": "INTEGER", "description": "Parent milestone id for a task (optional)."},
