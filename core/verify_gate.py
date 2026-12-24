@@ -19,9 +19,25 @@ _DONE_CLAIM = re.compile(
 _FAIL_HEAD = ("failed", "error", "could not", "cannot", "can't",
               "not found", "timeout", "unavailable", "blocked")
 _PARTIAL = re.compile(r"\b(partial|partly|incomplete|baki|বাকি)\b", re.I)
+# Audit 2026-12-24 P0-7: a bare verb in the tool's own claim ("Clicked",
+# "Typed", "Opened") is NOT verification — "Clicked, opened wrong
+# profile, video not playing" used to pass as done. Only an explicit
+# read-back marker counts: "Verified: ...", "COMPLETED & VERIFIED",
+# or a saved file path that can be checked.
 _VERIFIED_MARK = re.compile(
-    r"\b(verified|saved|typed|clicked|selected|found|closed|opened|"
-    r"playing|sent)\b", re.I)
+    r"(verified\s*[:—-]|completed\s*&\s*verified|"
+    r"saved\s*[:—-]\s*\S|verified\s+arranged|verified\s+howar)",
+    re.I)
+_FAIL_ANYWHERE = re.compile(
+    r"\b(wrong profile|not playing|not typed|not clicked|not opened|"
+    r"not verified|unverified|did not|do not claim|verification failed|"
+    r"login wall|checkpoint)\b", re.I)
+_MUTATING_TOOLS = {
+    "send_message", "social_media", "email_manager", "payment",
+    "browser_autopilot", "computer_control", "pc_operator",
+    "file_controller", "shell", "python_exec", "business_ops",
+    "work_product", "comms_draft", "data_ops", "mac_ops",
+}
 _READ_ONLY = {"get_url", "get_text", "list_tabs", "list_profiles",
               "get_state", "screenshot", "verify_page", "inspect_form",
               "dom_snapshot", "search", "web_search", "pc_info"}
@@ -48,14 +64,20 @@ def classify_result(result, tool: str = "", args: dict | None = None,
         return {"done_allowed": False, "reason": "tool reported failure"}
     if _PARTIAL.search(low[:200]):
         return {"done_allowed": False, "reason": "partial result"}
+    if _FAIL_ANYWHERE.search(low[:400]):
+        return {"done_allowed": False,
+                "reason": "result reports wrong/unverified state"}
     action = str((args or {}).get("action") or "").lower()
     if action in _READ_ONLY or tool in _READ_ONLY:
         return {"done_allowed": True, "reason": "read-only result"}
-    if _VERIFIED_MARK.search(text[:200]):
-        return {"done_allowed": True, "reason": "verified marker"}
+    if _VERIFIED_MARK.search(text[:300]):
+        return {"done_allowed": True, "reason": "verified read-back marker"}
+    if tool in _MUTATING_TOOLS:
+        return {"done_allowed": False,
+                "reason": "mutating tool without verified read-back"}
     if tool != "browser_control" or not action:
-        # Non-browser tools carry their own planner verifiers; a bare
-        # non-empty, non-failed result is their end-state report.
+        # Read/report tools: a bare non-empty, non-failed result is
+        # their end-state report.
         return {"done_allowed": True, "reason": "tool result reported"}
     return {"done_allowed": False,
             "reason": "mutating step without verifier or verified marker"}

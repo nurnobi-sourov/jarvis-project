@@ -8,7 +8,7 @@ connection, one lock. No ORM.
 Schema:
     tasks(id, goal, status, created_at, updated_at, result, parent_id)
     steps(id, task_id, idx, verb, tool, args_json, deps_json, verify_json,
-          status, result, error, started_at, finished_at)
+          status, result, error, started_at, finished_at, approval, approved)
 
 Status values (task + step):
     planned        — waiting for the planner to finish or for deps
@@ -124,6 +124,8 @@ def _init_schema() -> None:
             error        TEXT    DEFAULT NULL,
             started_at   REAL    DEFAULT NULL,
             finished_at  REAL    DEFAULT NULL,
+            approval     TEXT    DEFAULT NULL,
+            approved     INTEGER NOT NULL DEFAULT 0,
             FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
         );
         CREATE INDEX IF NOT EXISTS idx_steps_task     ON steps(task_id);
@@ -138,6 +140,10 @@ def _init_schema() -> None:
         "ALTER TABLE tasks ADD COLUMN idempotency_key TEXT DEFAULT NULL",
         "ALTER TABLE steps ADD COLUMN timeout_s INTEGER DEFAULT NULL",
         "ALTER TABLE steps ADD COLUMN duration_s REAL DEFAULT NULL",
+        # Audit 2026-12-24 P0-1: approval reason + user decision must be
+        # persisted, or the worker gate can never fire / resume.
+        "ALTER TABLE steps ADD COLUMN approval TEXT DEFAULT NULL",
+        "ALTER TABLE steps ADD COLUMN approved INTEGER NOT NULL DEFAULT 0",
     ):
         try:
             _DB.execute(ddl)
@@ -228,17 +234,18 @@ def list_tasks(status: str | Iterable[str] | None = None,
 def add_step(task_id: int, idx: int, verb: str, tool: str,
              args: dict | None = None, deps: list[int] | None = None,
              verify: dict | None = None,
-             timeout_s: int | None = None) -> int:
+             timeout_s: int | None = None,
+             approval: str | None = None) -> int:
     with _DB_LOCK:
         cur = _DB.execute(
             "INSERT INTO steps(task_id, idx, verb, tool, args_json, "
-            "deps_json, verify_json, status, timeout_s) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?, 'planned', ?)",
+            "deps_json, verify_json, status, timeout_s, approval) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?)",
             (task_id, idx, verb, tool,
              json.dumps(args or {}),
              json.dumps(deps or []),
              json.dumps(verify) if verify else None,
-             timeout_s),
+             timeout_s, (approval or None)),
         )
         _DB.commit()
         new_id = int(cur.lastrowid)
@@ -292,21 +299,28 @@ def task_steps(task_id: int) -> list[dict]:
 
 def ready_steps(task_id: int | None = None, limit: int = 32) -> list[dict]:
     """Return steps whose status is planned and whose deps are all done.
-    Skips steps belonging to tasks in a non-running state (cancelled, etc)."""
+    Skips steps belonging to tasks in a non-running state (cancelled, etc).
+
+    Audit 2026-12-24: the LIMIT used to apply before the dependency
+    filter, so three blocked head steps starved every ready step behind
+    them. Scan planned steps in order and stop only after `limit` READY
+    steps have been collected."""
     with _DB_LOCK:
         if task_id is None:
             rows = _DB.execute(
                 "SELECT s.* FROM steps s JOIN tasks t ON s.task_id=t.id "
                 "WHERE s.status='planned' AND t.status IN ('planned','running') "
-                "ORDER BY s.id LIMIT ?", (limit,)
+                "ORDER BY s.id"
             ).fetchall()
         else:
             rows = _DB.execute(
                 "SELECT * FROM steps WHERE task_id=? AND status='planned' "
-                "ORDER BY idx LIMIT ?", (task_id, limit),
+                "ORDER BY idx", (task_id,),
             ).fetchall()
         out: list[dict] = []
         for r in rows:
+            if len(out) >= limit:
+                break
             s = _hydrate_step(r)
             deps = s["deps"]
             if not deps:
@@ -321,6 +335,59 @@ def ready_steps(task_id: int | None = None, limit: int = 32) -> list[dict]:
             if done_count == len(deps):
                 out.append(s)
         return out
+
+
+def approve_awaiting(task_id: int | None = None) -> list[dict]:
+    """User said 'approve koro': release every awaiting_user step.
+
+    Marks approved=1 and returns the step to 'planned' so the worker
+    re-runs it — this time past the gate. The parent task goes back to
+    'running'. Returns the released steps (empty = nothing was waiting,
+    so an 'approve' with no gate pending is a no-op, never a fake run).
+    """
+    with _DB_LOCK:
+        if task_id is None:
+            rows = _DB.execute(
+                "SELECT * FROM steps WHERE status='awaiting_user' ORDER BY id"
+            ).fetchall()
+        else:
+            rows = _DB.execute(
+                "SELECT * FROM steps WHERE status='awaiting_user' "
+                "AND task_id=? ORDER BY id", (task_id,),
+            ).fetchall()
+        released = [_hydrate_step(r) for r in rows]
+        for step in released:
+            _DB.execute(
+                "UPDATE steps SET approved=1, status='planned', error=NULL "
+                "WHERE id=?", (step["id"],))
+            _DB.execute(
+                "UPDATE tasks SET status='running', updated_at=? "
+                "WHERE id=? AND status='awaiting_user'",
+                (_now(), step["task_id"]))
+        _DB.commit()
+    if released:
+        _notify_subscribers()
+    return released
+
+
+def reject_awaiting(task_id: int | None = None) -> list[dict]:
+    """User refused a gated step: cancel it and its task honestly.
+    The gated action never runs; nothing is marked done."""
+    with _DB_LOCK:
+        if task_id is None:
+            rows = _DB.execute(
+                "SELECT * FROM steps WHERE status='awaiting_user' ORDER BY id"
+            ).fetchall()
+        else:
+            rows = _DB.execute(
+                "SELECT * FROM steps WHERE status='awaiting_user' "
+                "AND task_id=? ORDER BY id", (task_id,),
+            ).fetchall()
+        rejected = [_hydrate_step(r) for r in rows]
+        _DB.commit()
+    for step in rejected:
+        cancel_task(step["task_id"])
+    return rejected
 
 
 def cancel_task(task_id: int) -> None:

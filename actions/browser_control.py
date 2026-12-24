@@ -3546,7 +3546,7 @@ TOOL = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "play_youtube | go_to | search | click | click_video | skip_ad | seek_video | coord_click | hover | type | scroll | auto_scroll | stop_scroll | fill_form | smart_click | smart_type | get_text | get_url | get_state | dom_snapshot | dom_click | dom_type | dom_select | dom_wait | verify_page | inspect_form | task_state | dismiss_dialogs | probe_selector | press | new_tab | close_tab | close_all_tabs | reopen_tab | next_tab | prev_tab | list_tabs | switch_tab | open_profile | list_profiles | screenshot | back | forward | reload | keystroke | shortcut | focus_address | find | find_close | enable_js | set_pref | get_prefs | clear_prefs | trust_site | untrust_site | list_trusted_sites | attach | attach_help | start_debug | switch | list_browsers | close | close_all | trust_me. PREFER dom_snapshot to SEE the page structure, dom_click(text=label) and dom_type(text, selector=field label/placeholder, submit=true to send) — deterministic, verified. Never invent CSS selectors."
+                "description": "play_youtube | go_to | search | click | click_video | skip_ad | seek_video | coord_click | hover | type | scroll | auto_scroll | stop_scroll | fill_form | smart_click | smart_type | get_text | get_url | get_state | dom_snapshot | dom_click | dom_type | dom_select | dom_wait | verify_page | inspect_form | task_state | dismiss_dialogs | probe_selector | press | new_tab | close_tab | close_all_tabs | reopen_tab | next_tab | prev_tab | list_tabs | switch_tab | open_profile | switch_profile | verify_profile | list_profiles | arrange_profiles | transfer_tabs | resize_window | arrange_windows | window_layout | screenshot | back | forward | reload | keystroke | shortcut | focus_address | find | find_close | enable_js | set_pref | get_prefs | clear_prefs | trust_site | untrust_site | list_trusted_sites | attach | attach_help | start_debug | switch | list_browsers | close | close_all | trust_me. transfer_tabs: profile=dest, source=source profile, scope=all|recently_closed, close_source, limit. resize_window/arrange_windows: text=user's exact size words. verify_profile: profile=name to read back. PREFER dom_snapshot to SEE the page structure, dom_click(text=label) and dom_type(text, selector=field label/placeholder, submit=true to send) — deterministic, verified. Never invent CSS selectors."
             },
             "browser": {
                 "type": "STRING",
@@ -3680,6 +3680,26 @@ TOOL = {
                 "type": "OBJECT",
                 "description": "For fill_form: a dict of {field_label_or_key: value}. Values are fed to each detected input; a readback verifies them.",
                 "properties": {}
+            },
+            "source": {
+                "type": "STRING",
+                "description": "For transfer_tabs: source Chrome profile name (empty = front window)."
+            },
+            "scope": {
+                "type": "STRING",
+                "description": "For transfer_tabs: all | recently_closed."
+            },
+            "close_source": {
+                "type": "BOOLEAN",
+                "description": "For transfer_tabs: close source tabs after verified transfer. Only when user explicitly said so."
+            },
+            "limit": {
+                "type": "INTEGER",
+                "description": "For transfer_tabs: max tabs when user named a number."
+            },
+            "submit": {
+                "type": "BOOLEAN",
+                "description": "For dom_type: press Enter after typing when user said send."
             }
         },
         "required": [

@@ -6,6 +6,44 @@ The version shows in the window title, header, footer and the
 startup panel line `SYS: JARVIS v<version> (...)`, so a pull can be
 verified before testing. Never reuse a version for a different build.
 
+## v2026.12.24.4 — Audit top-5 fix (2026-12-24)
+Fixes from the read-only audit (REPORT.md), in order. No new features;
+complexity removed.
+- **Approval truly wired**: steps persist `approval`/`approved`;
+  planner + orchestrator pass it through (it was dropped, so the
+  checkpoint ran as speak and the task was marked done). Gated
+  publish/spend/send/delete/password steps wait in `awaiting_user`
+  (task too); "approve koro" releases them, "cancel koro" refuses.
+  Live voice tool calls are gated the same way; drafts pass.
+  browser_autopilot/computer/pc_operator/phone/solve are no longer
+  blanket auto-run.
+- **Guard budget**: relevance/verify/tone/question guards collect
+  into ONE coalesced correction per turn; a correction's own reply
+  is exempt; plugin_say retries expire after 20s and never inject
+  mid-tool-call. Apology-loop source removed.
+- **Keyword hijack + negation**: business/report/campaign graphs
+  need explicit creation intent ("client er website kholo",
+  "campaign bondho koro", "report kholo" are simple now).
+  fast_intent: negated commands never fast-path ("facebook kholo
+  na" no longer opens Facebook); conjunction tails parse whole or
+  not at all ("facebook ar gmail" opens both).
+- **Voice tool filter**: Live session gets ~30 core tools instead
+  of ~88; the rest route through agent plan (planner catalogue
+  unchanged). Prompt routing conflicts collapsed into one
+  [ROUTING — SINGLE AUTHORITY] section. browser_control schema now
+  declares transfer_tabs/verify_profile/arrange_profiles/
+  resize_window + source/scope/close_source/limit/submit params.
+- **Honest verification**: bare "Clicked/Typed" claims and domain
+  substrings no longer pass; wrong-profile/not-playing/not-verified
+  results fail; url host identity + login-wall + profile read-back
+  checked; empty tool results are FAILED, never "Done."; evidence
+  is per-turn.
+- Also: browser lease (one browser actor at a time), ready_steps
+  dependency filter before limit (starvation), addressed-speech
+  latch per utterance.
+- Tests: tests/test_audit_fix_2026_12_24.py. Simulated/unit only —
+  live Mac retest decides; advanced level not claimed.
+
 ## v2026.12.24.3 — The browser operator, built again
 Research and reasons: `.claude/project/reports/browser-control-research.md`.
 - **`browser_autopilot` works on macOS, Windows and Linux** (`core/web/`), before only on macOS.

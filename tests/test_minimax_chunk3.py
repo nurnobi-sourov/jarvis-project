@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # -- version bump ------------------------------------------------------------
 def test_version_bumped_to_minimax_round():
     from core.version import JARVIS_VERSION, BUILD_NAME
-    assert JARVIS_VERSION == "2026.12.24.3"
+    assert JARVIS_VERSION == "2026.12.24.4"
     assert BUILD_NAME
 
 

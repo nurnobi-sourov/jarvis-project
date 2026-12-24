@@ -70,10 +70,13 @@ _LVL1_READ_ONLY = frozenset({
     "browser_control.video_seek", "browser_control.video_control", "browser_control.skip_ad",
     "browser_control.click_video", "browser_control.open_profile",
     "browser_control.switch_profile", "browser_control.list_profiles",
-    "browser_autopilot", "computer_control", "video_player",
-    # pc_control and pc_operator hold their own risky steps behind core/confirm,
-    # by what is pressed; gating the whole tool here would ask twice.
-    "pc_info", "pc_control", "pc_operator", "phone", "solve", "memory",
+    "video_player",
+    # Audit 2026-12-24 P0-1: browser_autopilot / computer_control /
+    # pc_operator / phone / solve were blanket LVL1 auto-run — the most
+    # powerful hands had the weakest gate. They now classify by what
+    # they are asked to do (see live_gate_reason); read-only pc_info and
+    # memory stay LVL1.
+    "pc_info", "memory",
     # Local, and undone by saying so; a copy never replaces or deletes anything.
     "reminder", "routine", "backup", "scam_check", "activity",
 })
@@ -207,3 +210,104 @@ def gate(tool: str, args: dict | None,
         detail=detail,
         run=run,
     )
+
+
+# ── Live gate (audit 2026-12-24 P0-1) ────────────────────────────────────
+# gate_reason() above was defined but had zero callers: publish/spend/
+# send/delete could run from the voice path with nothing stopping them.
+# live_gate_reason is the narrow, wired version: it stops ONLY gated
+# categories (publish/post live, spend/payment, send to people, delete,
+# password/OTP, LVL3 tools). Ordinary mutating work (open, type, draft,
+# save a file, set a campaign field in draft) is NOT gated — gating
+# everything would make Jarvis ask permission for breathing.
+import re as _re
+
+_GATED_TEXT = (
+    (_re.compile(r"\b(publish|post\s+(it|koro|kor|dao|now)|live\s+koro|"
+                 r"launch\s+(it|koro|kor|now)|go\s+live)\b|পাবলিশ|পোস্ট\s*কর"),
+     "publish/post publicly"),
+    (_re.compile(r"\b(spend|payment|pay\s+(koro|now|dao)|kine\s+dao|"
+                 r"buy\s+(it|koro|now)|checkout|order\s+(koro|dao|now))\b|"
+                 r"পেমেন্ট|টাকা\s*দাও"),
+     "spend money / payment"),
+    (_re.compile(r"\b(send|pathao|pathiye\s+dao)\b[^.]{0,40}"
+                 r"\b(email|mail|message|whatsapp|outreach|sms|dm)\b|"
+                 r"\b(email|mail|message|whatsapp)\b[^.]{0,30}"
+                 r"\b(send|pathao)\b|ইমেইল\s*পাঠাও|মেসেজ\s*পাঠাও"),
+     "send a message/email to people"),
+    (_re.compile(r"\b(delete|muche\s+dao|erase|wipe)\b|মুছে\s*দাও|ডিলিট"),
+     "delete data"),
+    (_re.compile(r"\b(password|otp|verification\s+code)\b|পাসওয়ার্ড"),
+     "enter password/OTP (user-only)"),
+)
+# Draft/preparation language explicitly stops BEFORE the gate: a draft
+# campaign or an outreach draft is preparation, not the gated act.
+_DRAFT_ONLY = _re.compile(
+    r"draft\s*only|stop\s+before\s+(publish|send|payment)|"
+    r"publish\s+koro\s+na|send\s+koro\s+na|pathao\s+na|"
+    r"delete\s+koro\s+na|do\s+not\s+(publish|send|delete|pay)|"
+    r"draft\s+(banaw|banao|koro|make|create)|খসড়া")
+_NEGATED = _re.compile(
+    r"\b(publish|post|send|pathao|delete|payment|pay|live|launch)\b"
+    r"[^.,;]{0,30}?\bna\b|(পাবলিশ|পাঠাও|মুছে)\S*\s*না")
+
+
+def live_gate_reason(tool: str, args: dict | None = None,
+                     goal: str = "") -> str:
+    """Reason this call must wait for explicit user approval, else ''.
+
+    Checks the tool classification (LVL3) and the actual words of the
+    goal/args. Negated ("publish koro na") and draft-only work passes.
+    """
+    args = args or {}
+    cls = classify(tool, args)
+    if cls.level >= 3:
+        return cls.reason
+    # Whole-tool gated categories regardless of phrasing.
+    if tool in ("send_message", "payment"):
+        return "send/spend (gated tool)"
+    if tool == "social_media" and str(
+            args.get("action") or "").lower() in (
+            "publish", "post", "send"):
+        return "publish/post publicly"
+    if tool == "email_manager" and str(
+            args.get("action") or "").lower() == "send":
+        return "send a message/email to people"
+    if tool == "file_controller" and str(
+            args.get("action") or "").lower() in (
+            "delete", "move_to_trash", "remove"):
+        return "delete data"
+    text = " ".join(str(x) for x in (
+        goal, args.get("goal"), args.get("instruction"),
+        args.get("text") if tool in ("browser_autopilot",) else "",
+    ) if x).lower()
+    if not text or _DRAFT_ONLY.search(text):
+        return ""
+    text = _NEGATED.sub(" ", text)
+    for pat, reason in _GATED_TEXT:
+        if pat.search(text):
+            return reason
+    return ""
+
+
+_APPROVE_RE = _re.compile(
+    r"^\s*(jarvis[, ]*)?(approve(\s+koro|\s+kor|\s+dao)?|approved|"
+    r"ha[, ]*approve|yes[, ]*approve|অনুমোদন(\s*দিলাম|\s*করো)?|"
+    r"approve\s+kore\s+dao)\b", _re.I)
+_REJECT_RE = _re.compile(
+    r"^\s*(jarvis[, ]*)?(approve\s+koro\s+na|reject|"
+    r"cancel\s+koro|batil\s+koro|বাতিল\s*করো|অনুমোদন\s*না)\b", _re.I)
+
+
+def approval_decision(text: str) -> str:
+    """'approve' | 'reject' | '' for a user utterance.
+
+    Deliberately narrow: a bare 'ha'/'yes' answers many questions and
+    must not release a spend/publish gate by accident.
+    """
+    t = (text or "").strip()
+    if _REJECT_RE.search(t):
+        return "reject"
+    if _APPROVE_RE.search(t):
+        return "approve"
+    return ""

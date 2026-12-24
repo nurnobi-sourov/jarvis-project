@@ -95,7 +95,15 @@ _LONG_WORDS = ("business", "বিজনেস", "report", "রিপোর্�
 
 
 def classify_goal(goal: str) -> str:
-    """business | report | outreach | campaign | compound_browser | simple"""
+    """business | report | outreach | campaign | compound_browser | simple
+
+    Audit 2026-12-24 P0-4: a bare keyword used to hijack ordinary
+    commands — "amar client er website kholo" built a 7-step business
+    graph, "campaign ta bondho koro" drafted a campaign, "report ta
+    kholo" built a report graph. A long-horizon graph now needs an
+    explicit CREATION/RUN intent for that kind of work; opening,
+    closing, stopping or showing a thing is a simple browser job.
+    """
     low = (goal or "").lower()
     if not low.strip():
         return "simple"
@@ -105,16 +113,69 @@ def classify_goal(goal: str) -> str:
                  r"চ্যাটজিপিটি)[^.]{0,60}(likhe|likho|type|write|লিখে|লিখো)",
                  low):
         return "compound_browser"
-    # An explicit campaign ask is a campaign, even for an agency.
+    _create = bool(re.search(
+        r"\b(banaw|banao|baniye|make|create|build|setup|set up|"
+        r"chalaw|chalao|run koro|dar koraw|start koro|shuru koro|"
+        r"plan koro|strategy|grow|baraw)\b|বানাও|বানিয়ে|চালাও|"
+        r"দাঁড় করাও|শুরু করো|তৈরি", low))
+    _simple_verb = bool(re.search(
+        r"\b(kholo|khulo|khule|open|bondho|close|stop|pause|"
+        r"dekhao|dekho|show|jao|switch)\b|খোলো|খুলো|বন্ধ|দেখাও|দেখো|যাও",
+        low))
+    # Campaign: only creation/setup is a campaign graph. Stopping,
+    # pausing or opening one is a simple (autopilot/browser) job —
+    # never draft a new campaign because the word appeared.
     if "campaign" in low or "ক্যাম্পেইন" in low:
-        return "campaign"
-    # Outreach inside a business ask stays business (broader graph).
-    if any(w in low for w in _KIND_PATTERNS[0][1]):
+        if re.search(r"\b(bondho|close|stop|pause|delete|off)\b|বন্ধ",
+                     low) and not _create:
+            return "simple"
+        if _create or re.search(
+                r"\b(run koro|launch|setup|traffic|ads manager e)\b",
+                low):
+            return "campaign"
+        return "simple"
+    # Business: needs the business itself as the work (build/run/plan/
+    # grow it, marketing/content/lead system), not a person/thing that
+    # merely belongs to a client.
+    _business_thing = bool(re.search(
+        r"\b(business|startup|agency|byabsa)\b|বিজনেস|ব্যবসা", low))
+    _business_system = bool(re.search(
+        r"marketing plan|content calendar|lead (list|generation|gen)|"
+        r"sales (plan|strategy|funnel)|client (pao|paowa|khujo|ano)|"
+        r"competitor (analysis|research)", low))
+    if (_business_thing and (_create or re.search(
+            r"\b(plan|strategy|grow|marketing|sales)\b", low))) \
+            or _business_system:
         return "business"
-    for kind, words in _KIND_PATTERNS[1:]:
-        if any(w in low for w in words):
-            return kind
-    if len(low.split()) >= 14 and any(w in low for w in _LONG_WORDS):
+    # Outreach: explicit outreach work, not the word in passing.
+    if re.search(r"\boutreach\b|আউটরিচ", low) and (
+            _create or re.search(r"\b(koro|kor|dao|list|draft)\b", low)):
+        return "outreach"
+    if re.search(r"(email|lead) list\b.*\b(banaw|make|create|koro)\b|"
+                 r"\b(banaw|make|create)\b.*(email|lead) list", low):
+        return "outreach"
+    # Report/research: creation or research intent required. Opening or
+    # showing an existing report is simple.
+    _report_thing = bool(re.search(
+        r"\b(report|analysis|research|summary|document|spreadsheet|"
+        r"proposal|presentation|csv)\b|রিপোর্ট|বিশ্লেষণ|গবেষণা|"
+        r"সারসংক্ষেপ|ডকুমেন্ট|প্রপোজাল", low))
+    _research_verb = bool(re.search(
+        r"\b(research|analysis|compare|summary)\b[^.]{0,30}"
+        r"\b(koro|kor|dao|banaw|make)\b|\b(koro|banaw)\b[^.]{0,30}"
+        r"\b(research|analysis|compare)\b|গবেষণা\s*কর|তুলনা\s*কর",
+        low))
+    if _report_thing and (_create or _research_verb or re.search(
+            r"\b(file|sheet|csv)\s+(banaw|banao|make|save)\b|"
+            r"research kore|analysis kore", low)):
+        if _simple_verb and not (_create or _research_verb):
+            return "simple"
+        return "report"
+    if any(w in low for w in ("tarpor", "তারপর", "erpor", "এরপর",
+                              "and then", "then ")):
+        return "compound_browser"
+    if len(low.split()) >= 14 and _create and any(
+            w in low for w in _LONG_WORDS):
         return "report"
     return "simple"
 
@@ -288,6 +349,9 @@ def to_plan_steps(graph: list[SubGoal],
         "args": dict(s.args),
         "deps": list(s.deps),
         "verify": s.verify,
+        # Audit P0-1: approval was dropped here, so the checkpoint ran
+        # as a plain speak step and the task was marked done.
+        "approval": s.approval,
         "timeout_s": 1900 if s.tool == "browser_autopilot" else 180 if s.tool in ("research",)
                      else 90,
     } for s in graph]

@@ -219,7 +219,7 @@ def _auto_verify(tool: str, args: dict) -> dict | None:
         act = str(args.get("action") or "").lower()
         if act in ("verify", "verify_pack"):
             return {"kind": "result_contains", "text": "Verified"}
-        return {"kind": "result_contains", "text": "Saved"}
+        return {"kind": "result_contains", "text": "Saved:"}
     if tool != "browser_control":
         return None
     action = str(args.get("action") or "").lower()
@@ -294,6 +294,18 @@ def _validate(plan: dict, tool_names: set[str]) -> list[dict]:
             timeout_s = max(10, min(900, timeout_s))
         args = dict(step.get("args") or {})
         verify = step.get("verify") or _auto_verify(tool, args)
+        # Audit P0-1: a gated step must carry its approval reason even
+        # when the planner model forgot to mark it. Derived in code from
+        # the tool/args/verb — publish/spend/send/delete/password and
+        # LVL3 tools stop for the user, drafts/preparation do not.
+        _approval = str(step.get("approval") or "")
+        if not _approval and tool != "speak":
+            try:
+                from core.approval import live_gate_reason as _lgr
+                _approval = _lgr(tool, args,
+                                 str(step.get("verb") or ""))
+            except Exception:
+                _approval = ""
         cleaned.append({
             "id":     sid,
             "verb":   str(step.get("verb", f"step {sid}"))[:80],
@@ -303,7 +315,7 @@ def _validate(plan: dict, tool_names: set[str]) -> list[dict]:
             "verify": verify,
             "timeout_s": timeout_s,
             "recovery": str(step.get("recovery") or ""),
-            "approval": str(step.get("approval") or ""),
+            "approval": _approval,
         })
     return cleaned
 
@@ -495,6 +507,7 @@ def commit_plan(goal: str, steps: list[dict]) -> int:
             deps=[id_map[d] for d in s["deps"]],
             verify=s["verify"],
             timeout_s=s.get("timeout_s"),
+            approval=s.get("approval") or None,
         )
         id_map[s["id"]] = row_id
     _tasks.set_task_status(task_id, "planned")
@@ -632,6 +645,7 @@ def commit_replan(task_id: int, new_steps: list[dict]) -> list[int]:
             deps=[id_map[d] for d in s["deps"]],
             verify=s["verify"],
             timeout_s=s.get("timeout_s"),
+            approval=s.get("approval") or None,
         )
         id_map[s["id"]] = row_id
         row_ids.append(row_id)

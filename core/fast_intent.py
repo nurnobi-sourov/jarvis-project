@@ -288,7 +288,9 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
     # Chrome profile context: "trial ai profile e ..." (not a site name).
     m = re.search(r"([a-z0-9][a-z0-9 ._-]{0,60}?)\s+profile\s*(?:e|te|a|এ|তে)?\b",
                   low)
-    if m and m.group(1).strip() not in _SITE_URLS:
+    if m and m.group(1).strip() not in _SITE_URLS and \
+            m.group(1).strip().split()[-1] not in (
+                "amar", "my", "tomar", "nijer", "আমার", "তোমার"):
         _prof = m.group(1).strip()
         for _ in range(6):
             _prof = re.sub(r"^(jarvis|please|plz|ekhon|youtube|facebook|"
@@ -614,6 +616,63 @@ def _parse_clause(plan: _Plan, clause: str) -> None:
     raise _NoPlan
 
 
+_NEGATED_ACTION = re.compile(
+    r"\b(kholo|khulo|khule|open|close|bondho|chalao|chalaw|play|"
+    r"send|pathao|delete|scroll|click|type|likho|search|jao)\b"
+    r"[^.,;]{0,24}?\b(na|nah)\b"
+    r"|(খোলো|খুলো|খুলে|চালাও|বন্ধ\s*করো|পাঠাও|লিখো|যাও)\s*না"
+    r"|\b(don't|do not|never)\s+(open|close|play|send|delete|click|"
+    r"type|search|scroll)\b",
+    re.IGNORECASE)
+
+
+def _has_negated_action(goal: str) -> bool:
+    """Audit P0-5: "facebook kholo na" OPENED Facebook. A negated
+    action anywhere means the fast path must not run at all — the
+    planner/model owns the whole sentence. Quoted message text is
+    stripped first: typing "kholo na" into a chat is not a negation
+    of the typing itself."""
+    g = re.sub(r"[\"'“][^\"'”]{0,200}[\"'”]", " ", goal or "")
+    return bool(_NEGATED_ACTION.search(g))
+
+
+def _plan_covers_goal(goal: str, steps: list[dict]) -> bool:
+    """Whole-or-none tail check: every known site named in the goal
+    must appear in the plan, or the tail was silently dropped
+    ("facebook kholo ar gmail kholo" opened only Facebook)."""
+    low = (goal or "").lower()
+    actions = [str(st.get("args", {}).get("action", ""))
+               for st in steps]
+    # A named click/scroll/close tail must be in the plan, not dropped
+    # ("facebook khule amar profile e click koro" only opened Facebook).
+    if re.search(r"\b(click|ক্লিক)\b", low) and not any(
+            a in ("click", "dom_click", "smart_click", "click_video")
+            for a in actions):
+        return False
+    if any(w in low for w in _SCROLL_WORDS) and "scroll" not in actions:
+        return False
+    # Quoted message text must be typed whole, not mangled into a
+    # navigation ("'facebook kholo na' likho" typed only "na").
+    for quoted in re.findall(r"[\"'“]([^\"'”]{2,200})[\"'”]", goal or ""):
+        typed = " ".join(str(st.get("args", {}).get("text", ""))
+                         for st in steps)
+        if quoted.strip().lower() not in typed.lower():
+            return False
+    # Sites inside a typing instruction are message text, not targets.
+    if any(w in low for w in _TYPE_WORDS):
+        return True
+    named = {name for name in _SITE_URLS
+             if re.search(r"\b" + re.escape(name) + r"\b", low)}
+    # youtube/yutub etc. collapse to one destination.
+    dests = {_SITE_URLS[n] for n in named}
+    if len(dests) <= 1:
+        return True
+    planned = " ".join(
+        str(st.get("args", {}).get("url", "")) + " " +
+        str(st.get("verb", "")) for st in steps).lower()
+    return all(_domain(u) in planned for u in dests)
+
+
 def fast_plan(goal: str, tool_names: set[str] | None = None) -> list[dict] | None:
     """Ready plan for an obvious (possibly compound) goal, else None.
 
@@ -624,6 +683,8 @@ def fast_plan(goal: str, tool_names: set[str] | None = None) -> list[dict] | Non
     g = (goal or "").strip()
     if not g or len(g) > 400:
         return None
+    if _has_negated_action(g):
+        return None  # negated command: never fast-path the opposite
     try:  # Hardware questions and settings: read the machine, never the web
         from core.pc.intent import parse as _pc_parse
         _pc = _pc_parse(g)
@@ -720,6 +781,11 @@ def fast_plan(goal: str, tool_names: set[str] | None = None) -> list[dict] | Non
                 return plan.steps
             except _NoPlan:
                 return None
+    # "X kholo ar Y kholo": a conjunction between two site commands is
+    # a clause boundary, not filler to drop with the tail.
+    g = re.sub(r"\b(kholo|khulo|open|chalao|close|bondho koro)\s+"
+               r"(?:ar|ebong|and|আর|এবং)\s+",
+               r"\1 tarpor ", g, flags=re.IGNORECASE)
     try:
         for clause in _CLAUSE_SPLIT.split(g):
             if clause and clause.strip():
@@ -727,4 +793,6 @@ def fast_plan(goal: str, tool_names: set[str] | None = None) -> list[dict] | Non
         plan.flush_incognito()
     except _NoPlan:
         return None
+    if plan.steps and not _plan_covers_goal(g, plan.steps):
+        return None  # tail would be dropped: planner owns it whole
     return plan.steps or None

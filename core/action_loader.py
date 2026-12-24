@@ -105,7 +105,7 @@ class ActionRegistry:
         if blocked:
             return blocked
         try:
-            return _call_handler(rec.handler, parameters, ctx or {}) or "Done."
+            return _call_handler(rec.handler, parameters, ctx or {}) or "FAILED: tool returned an empty result (not verified). Do not claim done."
         except Exception as e:
             self._logger(f"Action '{name}' crashed during run(): {e}")
             traceback.print_exc()

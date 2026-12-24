@@ -787,6 +787,11 @@ class JarvisLive:
         # claim is only allowed when a VERIFIED result backs it — the live
         # path had no such evidence at all before this.
         self._turn_evidence: list[dict] = []
+        # Audit 2026-12-24: one coalesced correction per turn; pending
+        # live approval gate (tool+reason) awaiting 'approve koro'.
+        from core.guard_budget import CorrectionBudget as _CB
+        self._guard_budget = _CB()
+        self._pending_live_gate: dict | None = None
         # Addressed-speech restraint: the reply layer must obey the same
         # verdict the tool layer already does.
         self._utterance_addressed = True
@@ -1068,14 +1073,14 @@ class JarvisLive:
             return await loop.run_in_executor(
                 None,
                 lambda: confirm_gate.hands_off(tool, True) or self._mcp.call(tool, dict(args or {})),
-            ) or "Done."
+            ) or "FAILED: tool returned an empty result (not verified). Do not claim done."
         if self._action_registry.has(tool):
             ctx = {"player": self.ui, "speak": self.speak,
                    "response": None, "session_memory": None}
             return await loop.run_in_executor(
                 None,
                 lambda: self._action_registry.run(tool, dict(args or {}), ctx),
-            ) or "Done."
+            ) or "FAILED: tool returned an empty result (not verified). Do not claim done."
         if self._plugin_registry.has(tool):
             return await loop.run_in_executor(
                 None,
@@ -1083,7 +1088,7 @@ class JarvisLive:
                     tool, dict(args or {}),
                     player=self.ui, session_memory=None,
                 ),
-            ) or "Done."
+            ) or "FAILED: tool returned an empty result (not verified). Do not claim done."
         if tool == "system_status":
             return str(await loop.run_in_executor(None, get_system_status))
         if tool == "recall_memory":
@@ -1103,7 +1108,8 @@ class JarvisLive:
             return await loop.run_in_executor(None, undo_stack.undo_last)
         raise RuntimeError(f"agent cannot dispatch tool {tool!r}")
 
-    def plugin_say(self, instruction: str, internal: bool = False) -> None:
+    def plugin_say(self, instruction: str, internal: bool = False,
+                   _expires_at: float | None = None) -> None:
         """
         Thread-safe speech channel for plugins: lets a plugin ask JARVIS to
         say something short WHILE its run() is still executing (plugins block
@@ -1116,6 +1122,17 @@ class JarvisLive:
         # instructions within 25s (terminal task outcomes included).
         import time as _pt
         _now = _pt.monotonic()
+        # Audit P0-3: retries had no expiry — a stale correction could
+        # land on a later topic and hijack it. 20s, then dropped.
+        if _expires_at is None:
+            _expires_at = _now + 20.0
+        elif _now > _expires_at:
+            self.ui.write_log("SYS: (quiet) stale correction expired, dropped")
+            return
+        if internal and not instruction.startswith("[SYSTEM"):
+            instruction = ("[SYSTEM CORRECTION — not user speech, do not "
+                           "apologise for it, just fix and continue] "
+                           + instruction)
         _seen = getattr(self, "_plugin_say_seen", None)
         if _seen is None:
             _seen = self._plugin_say_seen = {}
@@ -1147,11 +1164,13 @@ class JarvisLive:
             _speaking_now = self._is_speaking
         _queue_busy = bool(getattr(self, "audio_in_queue", None)
                            and not self.audio_in_queue.empty())
-        if _speaking_now or _queue_busy:
+        if _speaking_now or _queue_busy or getattr(
+                self, "_in_tool_call", False):
             if _terminal or internal:
                 threading.Timer(2.5, self.plugin_say,
                                 args=(instruction,),
-                                kwargs={"internal": internal}).start()
+                                kwargs={"internal": internal,
+                                        "_expires_at": _expires_at}).start()
             else:
                 self.ui.write_log("SYS: (quiet) note held while speaking")
             return
@@ -1561,12 +1580,23 @@ class JarvisLive:
                       + self._action_registry.get_tool_declarations()
                       + self._plugin_registry.get_tool_declarations()
                       + self._mcp.get_tool_declarations())
+        # Audit P0-8: voice gets the core ~30 tools, not all ~88.
+        # The planner/worker catalogue stays complete (agent escape
+        # hatch), so specialist tools are routed, not deleted.
+        from core.voice_tools import select_voice_declarations as _svd
+        _voice_decls = _svd(_all_decls)
+        try:
+            self.ui.write_log(
+                f"SYS: voice tools {len(_voice_decls)} of "
+                f"{len(_all_decls)} (rest via agent plan)")
+        except Exception:
+            pass
         _names = {(d.get("name") if isinstance(d, dict) else getattr(d, "name", ""))
-                  for d in _all_decls}
+                  for d in _voice_decls}
         sys_prompt = _render_prompt(sys_prompt, {
             "assistant_name": self._asst_name,
             "platform": f"{_platform.system()} {_platform.release()}".strip(),
-            "capabilities": _describe_tools(_all_decls),
+            "capabilities": _describe_tools(_voice_decls),
             "limits": _describe_limits(
                 has_vision="screen_process" in _names,
                 has_mic=True,
@@ -1620,7 +1650,7 @@ class JarvisLive:
                         "percent", "parsent", "display", "Chrome"])
                 if getattr(self, "_transcription_hints", True) else {}),
             system_instruction="\n".join(parts),
-            tools=[{"function_declarations": _all_decls}],
+            tools=[{"function_declarations": _voice_decls}],
             # Asks the server to issue session-resumption handles. Enabled but
             # NOT yet used: no handle is captured from the resumption update and
             # none is passed back here, so a reconnect starts a fresh session
@@ -2014,6 +2044,38 @@ class JarvisLive:
                             f"instead, or say plainly that you cannot.")})
         except Exception:
             pass
+
+        # Audit P0-1 live gate: publish/spend/send/delete/password and
+        # LVL3 tools stop for explicit approval in the VOICE path too,
+        # not only in worker plans. Drafts/preparation pass. The user
+        # releases it by saying 'approve koro'; the model then re-calls
+        # the same tool and this gate lets exactly that call through.
+        try:
+            from core.approval import live_gate_reason as _lgr
+            _gate = _lgr(name, args,
+                         getattr(self, "_last_user_text", "") or "")
+            if _gate:
+                _pending = getattr(self, "_pending_live_gate", None)
+                if _pending and _pending.get("approved") and \
+                        _pending.get("tool") == name:
+                    self._pending_live_gate = None
+                    self.ui.write_log(
+                        f"SYS: APPROVAL gate released for {name} ({_gate})")
+                else:
+                    self._pending_live_gate = {
+                        "tool": name, "reason": _gate, "approved": False}
+                    self.ui.write_log(
+                        f"SYS: ⏸ APPROVAL needed before {name}: {_gate}")
+                    return types.FunctionResponse(
+                        id=fc.id, name=name,
+                        response={"result": (
+                            f"APPROVAL NEEDED ({_gate}): this action is "
+                            f"gated and has NOT run. Tell the user in one "
+                            f"short line what is prepared and ask them to "
+                            f"say 'approve koro' to proceed or 'cancel "
+                            f"koro' to stop. Do not claim it is done.")})
+        except Exception as _gate_err:
+            print(f"[JARVIS] live gate note: {_gate_err}")
 
         # Prevent infinite identical tool-call loops (e.g. Live model repeatedly
         # calling browser_control(click_video, sort="popular") after it already succeeded).
@@ -2430,7 +2492,7 @@ class JarvisLive:
                 _ctx = {"player": self.ui, "speak": self.speak,
                         "response": None, "session_memory": None}
                 r = await loop.run_in_executor(None, lambda: self._action_registry.run(name, args, _ctx))
-                result = r or "Done."
+                result = r or "FAILED: tool returned an empty result (not verified). Do not claim done."
                 # web_search: mirror results to the on-screen content panel
                 if (name == "web_search" and r
                         and not r.startswith("No results")
@@ -2445,14 +2507,14 @@ class JarvisLive:
                     None,
                     lambda: confirm_gate.hands_off(name, True) or self._mcp.call(name, args),
                 )
-                result = r or "Done."
+                result = r or "FAILED: tool returned an empty result (not verified). Do not claim done."
             else:
                 if self._plugin_registry.has(name):
                     r = await loop.run_in_executor(
                         None,
                         lambda: confirm_gate.hands_off(name, True) or self._plugin_registry.run(name, args, player=self.ui, session_memory=None)
                     )
-                    result = r or "Done."
+                    result = r or "FAILED: tool returned an empty result (not verified). Do not claim done."
                 else:
                     result = f"Unknown tool: {name}"
 
@@ -3071,6 +3133,7 @@ class JarvisLive:
                                     # this one (stale A/B routing).
                                     self._live_repaired_text = ""
                                     self._repair_instruction_sent = False
+                                    self._addressed_latched = False
                                 # Anchor the CURRENT ask the moment it is
                                 # heard, not at turn end. The model answers
                                 # while the turn is still open, so a guard
@@ -3087,11 +3150,21 @@ class JarvisLive:
                                         " ".join(in_buf).strip(),
                                         media_playing=_sg_live.media_playing(),
                                         in_conversation=True)
-                                    if (not _cls_live["addressed"]
+                                    # Audit P1-9 latch: decide once per
+                                    # utterance on a real transcript, not
+                                    # flip on every partial chunk (half a
+                                    # reply muted, then unmuted).
+                                    if getattr(self, "_addressed_latched",
+                                               False):
+                                        pass
+                                    elif len(" ".join(in_buf).strip()) < 12:
+                                        pass  # too short to judge yet
+                                    elif (not _cls_live["addressed"]
                                             and _cls_live["confidence"] >= 0.8):
                                         self._utterance_addressed = False
                                         self._suppress_reply = True
                                         self._drop_reply_audio = True
+                                        self._addressed_latched = True
                                         self.ui.write_log(
                                             "SYS: SPEECH gate — reply "
                                             "suppressed ("
@@ -3100,6 +3173,7 @@ class JarvisLive:
                                         self._utterance_addressed = True
                                         self._suppress_reply = False
                                         self._drop_reply_audio = False
+                                        self._addressed_latched = True
                                 except Exception as _sg_err:
                                     print(f"[JARVIS] speech gate note: {_sg_err}")
                                 try:
@@ -3215,6 +3289,44 @@ class JarvisLive:
 
                             full_in = " ".join(in_buf).strip()
                             if full_in:
+                                # Audit P0-7: evidence is per-turn. One
+                                # verified result used to validate every
+                                # later done claim in the session.
+                                self._turn_evidence = []
+                                self._guard_budget.user_spoke()
+                                # Audit P0-1: 'approve koro' releases
+                                # awaiting gated steps; 'cancel koro'
+                                # refuses them. Narrow phrases only —
+                                # a bare 'ha' never releases a gate.
+                                _approved_now = False
+                                try:
+                                    from core.approval import (
+                                        approval_decision as _ad)
+                                    _decision = _ad(full_in)
+                                    if _decision == "approve":
+                                        from core import tasks as _at
+                                        _released = _at.approve_awaiting()
+                                        _approved_now = bool(_released)
+                                        if _released:
+                                            self.ui.write_log(
+                                                "SYS: APPROVAL given — "
+                                                f"{len(_released)} gated "
+                                                "step(s) released.")
+                                        if self._pending_live_gate:
+                                            self._pending_live_gate[
+                                                "approved"] = True
+                                            _approved_now = True
+                                    elif _decision == "reject":
+                                        from core import tasks as _at
+                                        _rejected = _at.reject_awaiting()
+                                        if _rejected:
+                                            self.ui.write_log(
+                                                "SYS: APPROVAL refused — "
+                                                "gated task cancelled, "
+                                                "nothing ran.")
+                                        self._pending_live_gate = None
+                                except Exception as _ap_err:
+                                    print(f"[JARVIS] approval: {_ap_err}")
                                 self._prev_out_logged = getattr(
                                     self, "_last_out_logged", "")
                                 self._last_out_logged = ""   # new exchange
@@ -3330,7 +3442,8 @@ class JarvisLive:
                                         f"clarify={bool(_iv2['clarify'])}")
                                 except Exception:
                                     pass
-                                self._brain_reflex_schedule(_intent_in)
+                                if not _approved_now:
+                                    self._brain_reflex_schedule(_intent_in)
                             in_buf = []
 
                             full_out = " ".join(out_buf).strip()
@@ -3343,6 +3456,11 @@ class JarvisLive:
                             if full_out:
                                 self._last_out_logged = full_out
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
+                                # Audit P0-2: the reply TO a correction
+                                # is exempt from guarding, or corrections
+                                # correct themselves forever.
+                                _is_correction_reply = \
+                                    self._guard_budget.is_correction_reply()
                                 # Answer-relevance pre-delivery check.
                                 # Live audio may already have streamed, so
                                 # a detected B-answer is corrected
@@ -3353,7 +3471,8 @@ class JarvisLive:
                                     if self._correction_memory is None:
                                         self._correction_memory = \
                                             _ar2.CorrectionMemory()
-                                    if self._answer_anchor:
+                                    if self._answer_anchor and \
+                                            not _is_correction_reply:
                                         _verdict = \
                                             self._correction_memory.guard(
                                                 self._answer_anchor, full_out)
@@ -3367,11 +3486,12 @@ class JarvisLive:
                                                 "SYS: RELEVANCE drift "
                                                 f"{_verdict['reasons']} — "
                                                 "correcting to the actual ask.")
-                                            self.plugin_say(
+                                            self._guard_budget.collect(
+                                                "relevance",
                                                 _verdict["correction_instruction"]
                                                 + " One short correction in "
                                                 "his language, then the real "
-                                                "answer to that ask.", internal=True)
+                                                "answer to that ask.")
                                 except Exception as _ar2_err:
                                     print(f"[JARVIS] relevance check: {_ar2_err}")
                                 # Verify-before-claim (2026-12-23 Minimax
@@ -3384,7 +3504,8 @@ class JarvisLive:
                                     from core.verify_gate import (
                                         speak_done_allowed as _sda,
                                         claims_done as _cd)
-                                    if _cd(full_out):
+                                    if _cd(full_out) and \
+                                            not _is_correction_reply:
                                         _has_verified = any(
                                             e.get("verified")
                                             for e in getattr(
@@ -3394,14 +3515,15 @@ class JarvisLive:
                                             self.ui.write_log(
                                                 "SYS: VERIFY gate — done claim "
                                                 "without verified evidence.")
-                                            self.plugin_say(
+                                            self._guard_budget.collect(
+                                                "verify",
                                                 "STOP. You just said that is done, "
                                                 "but no verified tool result "
                                                 "backs it. Check the real state "
                                                 "now with the tool that reads "
                                                 "it, then report only what you "
                                                 "verified. If it is not done, say "
-                                                "so plainly.", internal=True)
+                                                "so plainly.")
                                 except Exception as _vg_err:
                                     print(f"[JARVIS] verify gate: {_vg_err}")
                                 # Serious-operator tone gate: a reply that
@@ -3412,12 +3534,13 @@ class JarvisLive:
                                     from core.tone_guard import (
                                         check_tone as _ct)
                                     _tone = _ct(full_out)
-                                    if not _tone["ok"]:
+                                    if not _tone["ok"] and \
+                                            not _is_correction_reply:
                                         self.ui.write_log(
                                             "SYS: TONE gate — "
                                             f"{_tone['reasons']}")
-                                        self.plugin_say(
-                                            _tone["instruction"], internal=True)
+                                        self._guard_budget.collect(
+                                            "tone", _tone["instruction"])
                                 except Exception as _tg_err:
                                     print(f"[JARVIS] tone gate: {_tg_err}")
                                 # 24-bag question loop: same clarifying
@@ -3427,23 +3550,31 @@ class JarvisLive:
                                     if self._question_breaker is None:
                                         self._question_breaker = \
                                             _brain_q.QuestionLoopBreaker()
-                                    if self._question_breaker.note_assistant(
+                                    if not _is_correction_reply and \
+                                            self._question_breaker.note_assistant(
                                             full_out):
                                         self.ui.write_log(
                                             "SYS: BRAIN question loop "
                                             "broken — acting, not asking.")
-                                        self.plugin_say(
+                                        self._guard_budget.collect(
+                                            "question",
                                             "STOP asking what the user "
                                             "wants. They already told you: "
                                             f"{self._last_brain_goal or self._last_user_text}. "
                                             "Execute it now with tools. "
                                             "One short calm line only, "
-                                            "in their language.", internal=True)
+                                            "in their language.")
                                         if self._last_brain_goal:
                                             self._brain_reflex_schedule(
                                                 self._last_brain_goal)
                                 except Exception:
                                     pass
+                                # ONE coalesced correction per turn.
+                                _correction = self._guard_budget.flush(
+                                    full_out[:120])
+                                if _correction:
+                                    self.plugin_say(_correction,
+                                                    internal=True)
                                 self._session_log.append(f"{self._asst_name}: {full_out}")
                                 try:
                                     from core import context_buffer as _cb_asst
@@ -3476,6 +3607,8 @@ class JarvisLive:
                                         self._assistant_audio_since_tool = False
                                         self._assistant_text_since_tool = ""
                             out_buf = []
+                            self._drop_reply_audio = False
+                            self._suppress_reply = False
 
                             if self._vision_close_pending:
                                 # This turn_complete IS the vision answer — close camera + release busy flag

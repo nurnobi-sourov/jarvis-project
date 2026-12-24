@@ -108,6 +108,12 @@ class TaskWorker:
         # fallback heartbeat when nothing fired.
         self._nudge = asyncio.Event()
         self._inflight: dict[int, asyncio.Task] = {}
+        # Audit P0-6 (partial): browser hands act on "front window /
+        # active tab" with no identity lock, and 3 steps ran parallel —
+        # a front-window change mid-flight sent clicks to the wrong
+        # profile/tab. Until identity is threaded through every hand,
+        # at most ONE browser/desktop actor runs at a time (lease).
+        self._browser_lease = asyncio.Semaphore(1)
 
     def stop(self) -> None:
         self._stop.set()
@@ -216,17 +222,19 @@ class TaskWorker:
         # an "approval" reason; this is where it is actually enforced, so
         # an irreversible action cannot slip through as "done".
         _gate_reason = str(step.get("approval") or "").strip()
-        if _gate_reason:
+        if _gate_reason and not step.get("approved"):
             try:
                 from core import approval as _approval
                 _lvl = _approval.classify(tool, args)
                 if True:
                     _tasks.set_step_status(sid, "awaiting_user",
                                            error=f"approval required: {_gate_reason}")
+                    _tasks.set_task_status(task_id, "awaiting_user")
                     _journal.write("step_awaiting_approval", task_id=task_id,
                                    step_id=sid, tool=tool, reason=_gate_reason)
                     self._notify(f"SYS: ⏸ {verb} — needs your approval "
-                                 f"({_gate_reason}).")
+                                 f"({_gate_reason}). Say 'approve koro' "
+                                 f"to proceed, or 'cancel koro'.")
                     return
             except Exception as _gate_err:
                 # Fail closed: an approval-marked step never runs because
@@ -234,8 +242,10 @@ class TaskWorker:
                 print(f"[Worker] approval gate note: {_gate_err}")
                 _tasks.set_step_status(sid, "awaiting_user",
                                        error=f"approval required: {_gate_reason}")
+                _tasks.set_task_status(task_id, "awaiting_user")
                 self._notify(f"SYS: ⏸ {verb} — needs your approval "
-                             f"({_gate_reason}).")
+                             f"({_gate_reason}). Say 'approve koro' "
+                             f"to proceed, or 'cancel koro'.")
                 return
         _journal.write("step_start", task_id=task_id, step_id=sid,
                        tool=tool, verb=verb, args=args)
@@ -245,6 +255,15 @@ class TaskWorker:
                            if verify.get("kind") == "url_changed" else None)
                 if tool == "speak":
                     text = str(args.get("text", ""))
+                    if _gate_reason and step.get("approved"):
+                        # Approval checkpoint cleared by the user. The
+                        # checkpoint itself performs no publish/send/
+                        # spend — claiming the gated act happened would
+                        # be the audit's false-done. Say exactly that.
+                        text = (f"Approved by user ({_gate_reason}). "
+                                f"Checkpoint cleared; the gated action "
+                                f"itself was not auto-executed by this "
+                                f"checkpoint step.")
                     self._notify(f"SYS: {verb}: {text}")
                     _tasks.set_step_status(sid, "done", result=text)
                     _journal.write("step_done", step_id=sid, verb=verb,
@@ -252,13 +271,16 @@ class TaskWorker:
                     return
                 timeout_s = step.get("timeout_s") or _default_timeout_s(tool)
                 try:
-                    if timeout_s and float(timeout_s) > 0:
-                        result = await asyncio.wait_for(
-                            self._dispatch(tool, args),
-                            timeout=float(timeout_s),
-                        )
+                    _browser_actor = tool in (
+                        "browser_control", "browser_autopilot",
+                        "computer_control", "pc_operator", "desktop_control")
+                    if _browser_actor:
+                        async with self._browser_lease:
+                            result = await self._dispatch_timed(
+                                tool, args, timeout_s)
                     else:
-                        result = await self._dispatch(tool, args)
+                        result = await self._dispatch_timed(
+                            tool, args, timeout_s)
                 except asyncio.TimeoutError:
                     err = f"timeout after {timeout_s}s"
                     _journal.write("step_timeout", step_id=sid, tool=tool,
@@ -344,6 +366,12 @@ class TaskWorker:
             raise
         finally:
             self._maybe_finalise_task(task_id)
+
+    async def _dispatch_timed(self, tool: str, args: dict, timeout_s):
+        if timeout_s and float(timeout_s) > 0:
+            return await asyncio.wait_for(
+                self._dispatch(tool, args), timeout=float(timeout_s))
+        return await self._dispatch(tool, args)
 
     def _deterministic_recovery(self, step: dict, args: dict,
                                 error: str,
@@ -577,7 +605,13 @@ class TaskWorker:
         if not steps:
             return
         statuses = {s["status"] for s in steps}
-        if statuses & {"planned", "ready", "running", "awaiting_user"}:
+        if "awaiting_user" in statuses:
+            # Audit P0-1: a gated step waiting on the user means the
+            # TASK is waiting too — never done, never silently running.
+            if task and task.get("status") != "awaiting_user":
+                _tasks.set_task_status(task_id, "awaiting_user")
+            return
+        if statuses & {"planned", "ready", "running"}:
             return
         # Everything is terminal. Decide the task's final state.
         if "failed" in statuses:
@@ -700,6 +734,15 @@ def _looks_failed(result: Any) -> str:
         return text[:160]
     if "do not claim" in low[:300] or "did not click" in low[:300]:
         return text[:160]
+    # Audit P0-7: failure phrases anywhere in the head, not only as a
+    # prefix — "Clicked, opened wrong profile, video not playing" and
+    # "Not Typed" both used to verify as success.
+    for _bad in ("wrong profile", "not playing", "not typed",
+                 "not clicked", "not opened", "not verified",
+                 "unverified", "verification failed", "did not type",
+                 "did not open", "login wall"):
+        if _bad in low[:400]:
+            return text[:160]
     if low.startswith(_FAILURE_PREFIXES):
         return text[:160]
     import re as _re
@@ -734,7 +777,15 @@ def _verify(spec: dict | None, result: Any, tool: str, args: dict,
     text = str(result or "")
     if kind == "result_contains":
         needle = str(spec.get("text", ""))
-        return (needle in text, f"missing substring {needle!r}")
+        if needle and needle in text:
+            # "Not Typed" contains "Typed"; "not verified" contains
+            # "verified". A negated match is a failure, not a pass.
+            import re as _re2
+            if _re2.search(r"\b(not|no|never|failed to)\s+"
+                           + _re2.escape(needle), text, _re2.I):
+                return False, f"negated result for {needle!r}: {text[:120]!r}"
+            return True, ""
+        return False, f"missing substring {needle!r}"
     if kind == "result_not_empty":
         return (bool(text.strip()), "empty result")
     if kind == "exit_zero":
@@ -756,8 +807,33 @@ def _verify(spec: dict | None, result: Any, tool: str, args: dict,
     if kind == "url_contains":
         needle = str(spec.get("text", ""))
         now = _browser_url() or ""
-        return (needle.lower() in now.lower(),
-                f"url is {now[:120]!r}; wanted substring {needle!r}")
+        # Audit P0-7: domain substring passed on the wrong profile, an
+        # incognito window, a login wall, even evilfacebook.com. Check
+        # host identity (exact or subdomain), reject login/checkpoint
+        # walls, and when a profile was requested require the tool
+        # result to carry a verified profile read-back.
+        from urllib.parse import urlparse as _up
+        host = (_up(now).hostname or "").lower()
+        want = needle.lower().strip("/")
+        if "/" in want:  # path needle like /watch: path must match
+            path_ok = want in (_up(now).path or "").lower()
+            if not path_ok:
+                return False, f"url is {now[:120]!r}; wanted path {needle!r}"
+        elif "." in want:
+            if not (host == want or host.endswith("." + want)):
+                return False, (f"url host is {host!r}; wanted {want!r} "
+                               f"(full url {now[:120]!r})")
+        elif want not in now.lower():
+            return False, f"url is {now[:120]!r}; wanted {needle!r}"
+        if any(w in now.lower() for w in ("/login", "/checkpoint",
+                                          "accounts.google.com/signin")) \
+                and "login" not in want:
+            return False, f"login wall at {now[:120]!r}, not the target page"
+        _prof = str((args or {}).get("profile") or "").strip()
+        if _prof and "verified" not in text.lower():
+            return False, (f"profile {_prof!r} requested but result has "
+                           f"no verified profile read-back: {text[:120]!r}")
+        return True, ""
     if kind == "url_changed":
         now = _browser_url() or ""
         if pre_url is None:
